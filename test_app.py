@@ -179,8 +179,12 @@ def test_web(client):
 
 def test_branding(client):
     page = client.get("/").text
-    assert page.count('src="./stratum.png"') == 3
-    assert 'rel="icon" type="image/png" href="./stratum.png"' in page
+    assert page.count('src="./stratum.svg"') == 3
+    assert 'rel="icon" type="image/svg+xml" href="./stratum.svg"' in page
+    mark = client.get("/stratum.svg")
+    assert mark.headers["content-type"].startswith("image/svg+xml")
+    assert mark.content == Path("stratum.svg").read_bytes()
+    # The Havron theme keeps the earlier logo.
     logo = client.get("/stratum.png")
     assert logo.status_code == 200
     assert logo.headers["content-type"] == "image/png"
@@ -225,7 +229,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
     # A picture inside the stylesheet is no file.
     assets.update(re.findall(r'url\("(?!data:)([^"]+)"\)', css))
     assert assets == {
-        "./stratum.png",
+        "./stratum.svg",
         "./style.css",
         "./appearance.js",
         "./fabric.js",

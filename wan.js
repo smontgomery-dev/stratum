@@ -53,7 +53,7 @@ const wanView = (() => {
       ...(l.gap_seconds ? [['No data',lasting(l.gap_seconds)]] : [])
     ];
     const note = hint(l);
-    return `<article class="wan-link"><div class="wan-head"><strong>${ip ? esc(ip) : currentUser.monitor_only ? esc(l.name) : 'No address'}</strong><span class="tag">${l.main ? 'Primary' : 'Backup'}</span><small>${esc(l.name)} · ${about}</small><span class="badge ${tone}">${word}</span></div>
+    return `<article class="wan-link"><div class="wan-head"><strong>${ip ? esc(ip) : currentUser.monitor_only ? esc(l.name) : 'No address'}</strong><span class="tag ${l.main ? 'main' : 'spare'}">${l.main ? 'Primary' : 'Backup'}</span><small>${esc(l.name)} · ${about}</small><span class="badge ${tone}">${word}</span></div>
       <dl class="wan-stats">${facts.map(([k,v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>${bar(l)}${note ? `<p class="wan-note">${note}</p>` : ''}</article>`;
   }
   function render() {

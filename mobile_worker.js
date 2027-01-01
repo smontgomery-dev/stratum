@@ -3,9 +3,9 @@
 // Nothing from the server is cached, so no network data stays on the phone.
 
 const OFFLINE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Stratum</title><body style="background:#0c0f14;color:#f3f6fb;font:16px/1.5 system-ui;padding:40px 24px">
+<title>Stratum</title><body style="background:#0b0f19;color:#f3f6fb;font:16px/1.5 system-ui;padding:40px 24px">
 <h1 style="font-size:22px">Cannot reach Stratum</h1><p>Check this phone's connection or VPN.</p>
-<p><a style="color:#ff953f" href="">Try again</a></p>`;
+<p><a style="color:#34d399" href="">Try again</a></p>`;
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));

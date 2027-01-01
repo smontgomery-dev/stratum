@@ -168,6 +168,7 @@
 !vendor/*.css
 !vendor/*-LICENSE.txt
 !stratum.png
+!stratum.svg
 !navigation.png
 !wizards.png
 !security.png

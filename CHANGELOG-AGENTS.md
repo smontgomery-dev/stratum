@@ -83,6 +83,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Nothing here ran on a real firewall. pfSense runs fixed PHP scripts on its Command Prompt page; the scripts ran in PHP against stand-ins for pfSense's functions, not on pfSense. UniFi's `rsyslogd` setting is not documented by Ubiquiti. Still with a person: turning on the API of a Sophos, the SNMP rule and connection logs of a Check Point (its management server), Firepower, SonicWall and Barracuda, old-style rules of OPNsense, and comparing the certificate or SSH key.
 - Next — Sam's M470 (Fireware 12.12.6): read the last step for what the Firebox says about syslog. Then SonicWall, when its CLI reference can be read.
 
+## 2027-01-01 · Claude · A new default look and logo, and the earlier one as Havron
+
+- Branch `claude/obsidian-theme` · base `181543e` (`claude/troubleshooting-menu` on main `027be0e`) · tip is the commit adding this entry. Asked for by Sam on 2027-01-01, to go out in the same release as the other work of that night. Not merged.
+- Feature — Stratum has a new default look on every page, the sign-in screen and the phone app: deep blue-black surfaces, green for status and for where you are, orange only for the main button, and simple line icons.
+- Feature — Stratum has a new logo, a hexagon with an S. It is also the browser icon and the icon of the phone app.
+- Feature — The earlier look and logo stay as a theme called Havron, under Appearance.
+- How — The theme id `stratum` is now the new look, so whoever had the earlier default gets it. `havron` has the earlier palette. Every rule of the new look sits at the end of `appearance.css` under `[data-theme="stratum"]`; the other themes change only in the logo. The logo is `stratum.svg` (new, in the Dockerfile and `.dockerignore`); `stratum.png` stays for Havron. `objectIcon` in `app.js` carries an outline beside the art, `layoutNavigation` moves the account to the top bar in the new look. The overview shows the share online and of ports in use, from figures it already had.
+- API and data — `GET /stratum.svg`. Migrations: none. No signed file changed.
+- Checks — The SQLite suite in two overlapping runs: the first stopped by its time limit at 67 % without a failure, the second ran the later half, 2,300 passed, 17 skipped. `tests/menu.cjs`, `noc.cjs`, `motion.cjs`, `centered.cjs`, `open_menus.cjs`, `fleet.cjs`, `switch_face.cjs` and `tests/phone_app.py` pass. Of the 36 other browser tests in `tests/*_app.py`, 33 pass; two in `meraki_app.py` and one in `intake_app.py` fail the same way without this change. `browser.cjs` stops at Add administrator, as before; its demo part, run from there on, differs from the base in no failure. All demo pages and dialogs looked at in screenshots, and the administrator pages those tests open. Not run: PostgreSQL (no SQL changed), Docker images.
+- Watch — People who chose another theme keep it. A phone that has the app installed may show the earlier icon until it is installed again. The relay's own page and the Windows installers hold no new logo: they are in signed packages.
+- Next — Put the new logo in the signed packages at their next build. Bring `tests/browser.cjs` up to date from Add administrator on.
+
 ## 2027-01-01 · Claude · A Troubleshooting section in the menu
 
 - Branch `claude/troubleshooting-menu` · base `027be0e` (main) · tip is the commit adding this entry. Asked for by Sam on 2027-01-01. Not merged.

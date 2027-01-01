@@ -482,7 +482,7 @@ async function settingsPage(r, current) {
     <h2>View</h2><section class="card">
       ${many ? picks('org', 'Organization', home.user.organizations.map(o => [o.id, o.name]), home.user.tenant) : ''}
       ${home.user.sites?.length > 1 ? picks('site', 'Site', home.user.sites.map(s => [s, s]), home.user.scope) : ''}
-      ${picks('theme', 'Colors', [['system', 'Match the phone'], ['stratum', 'Dark'], ['daylight', 'Light'], ['contrast', 'High contrast'], ...(['system', 'stratum', 'daylight', 'contrast'].includes(theme) ? [] : [[theme, 'As chosen in the console']])], theme)}
+      ${picks('theme', 'Colors', [['system', 'Match the phone'], ['stratum', 'Dark'], ['havron', 'Havron'], ['daylight', 'Light'], ['contrast', 'High contrast'], ...(['system', 'stratum', 'havron', 'daylight', 'contrast'].includes(theme) ? [] : [[theme, 'As chosen in the console']])], theme)}
     </section>
     <h2>Signed in as ${esc(home.user.name)}</h2>
     ${signin.supported && me.passkeys_offered || me.passkeys.length ? `<section class="card"><h3>Passkeys</h3><p><small>${me.passkeys.length ? 'Sign in with your face, fingerprint or screen lock.' : `Sign in with ${esc(signin.name)} instead of a password.`}</small></p>
