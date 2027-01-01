@@ -1,5 +1,15 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.4",
+    "date": "2027-01-01",
+    "id": "79ddf5921a4c",
+    "features": [],
+    "fixes": [
+      "Switches are drawn like the real front panel on many more models: Catalyst 1000, 1300, 2960, 9200CX and 9500, Nexus 3000 and 9300, Arista, Juniper EX and QFX, Dell, Aruba, FortiSwitch and UniFi. Ports sit in the real blocks and order, and a two-unit switch has its two rows of ports.",
+      "A switch cage with a 1G and a 10G name is drawn once, and the copper and fiber side of a combo port both show."
+    ]
+  },
+  {
     "version": "2027.01.01.3",
     "date": "2027-01-01",
     "id": "ebfdfd04e3c5",

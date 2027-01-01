@@ -30,7 +30,7 @@ const cases = [
   ['iosxe','C9300-48P',up([...R(1,48).map(n=>'GigabitEthernet1/0/'+n),...R(1,8).map(n=>'Te1/1/'+n),...R(1,24).map(n=>'Gi2/0/'+n),'GigabitEthernet0/0','Vlan1','Port-channel1']),
     '[Member 1] 1-48 1000BASE-T | Module 1 1-8 SFP+ || [Member 2] 1-24 1000BASE-T'],
   ['iosxe','C9500-48Y4C',up([...R(1,48).map(n=>'TwentyFiveGigE1/0/'+n),...R(49,52).map(n=>'HundredGigE1/0/'+n)]),'1-48 SFP28 | 49-52 QSFP28'],
-  ['ios','WS-C2960-24TT-L',up([...R(1,24).map(n=>'Fa0/'+n),'Gi0/1','Gi0/2']),'1-24 RJ45 | Gi 1-2 RJ45'],
+  ['ios','WS-C2960-24TT-L',up([...R(1,24).map(n=>'Fa0/'+n),'Gi0/1','Gi0/2']),'1-24 10/100BASE-TX | Gi 1-2 1000BASE-T'],
   ['eos','DCS-7050SX3-48YC8-F',up([...R(1,48).map(n=>'Ethernet'+n),...R(49,56).map(n=>'Ethernet'+n+'/1')]),'1-48 SFP28 | 49-56 QSFP28'],
   ['eos','DCS-7050',up(R(1,48).map(n=>'Ethernet'+n)),'1-48'],
   ['eos','DCS-7504R3',up(R(3,4).flatMap(s=>R(1,36).map(n=>`Ethernet${s}/${n}/1`))),'[Slot 3] 1-36 || [Slot 4] 1-36'],
@@ -178,6 +178,43 @@ for (const [platform,model,port,expected] of [
   ['watchguard','M390','eth15','0 1 2 3 4 5 6 7 8 12 9 13 10 14 11 15'],
   ['firewall','MX84','port1','1 2 3 4 5 6 7 8 9 10 11 12']
 ]) assert.equal(socketOrder(platform,model,[port]),expected,model);
+// Switch panels: sockets in the order they sit on the device, column by column.
+for (const [platform,model,port,expected] of [
+  ['ios','WS-C2960-24TC-L','Fa0/24',/^1 2 3 .* 23 24 1 1 2 2$/],
+  ['iosxe','C9200CX-12P-2X2G','Gi1/0/12',/^1 2 .* 12 1 2 3 4$/],
+  ['cbs','C1300-12XS','Te1/0/12',/^1 2 .* 10 11 12 11 12$/],
+  ['eos','DCS-7050SX3-48YC12-F','Ethernet48',/^1 2 33 3 4 34 5 6 35 .* 15 16 40 49 50 .* 60 17 18 41 .* 31 32 48$/],
+  ['eos','CCS-720XP-96ZC2-F','Ethernet96',/ 47 48 97 99 100 49 50 .* 95 96 98 101 102$/],
+  ['nxos','N9K-C9364C','Ethernet1/64',/^1 2 5 6 9 10 .* 61 62 65 66 3 4 7 8 .* 63 64$/],
+  ['junos','EX4100-24P','ge-0/0/23',/^0 1 .* 23 0 1 2 3 0 1 2 3$/],
+  ['aoss','Aruba 2530-48','48',/ 47 48 49 51 50 52$/],
+  ['aoscx','6100 48G 4SFP+','1/1/48',/^49 50 51 52 1 2 /],
+  ['fortiswitch','FortiSwitch 3032G','port32',/^33 34 1 2 .* 32$/],
+  ['unifi-device','USW Pro Max 24','Port 24',/^1 2 3 .* 24 25 26$/]
+]) assert.match(socketOrder(platform,model,[port]),expected,model);
+// Two-unit panels have two lines. A 10G cage shows the name in use.
+assert.equal((face.render({platform:'nxos',latest:{model:'N9K-C93216TC-FX2',ports:up(R(1,108).map(n=>'Ethernet1/'+n))}}).match(/class="face-line"/g)||[]).length,2);
+const cage = face.render({platform:'ios',latest:{model:'WS-C2960X-48FPD-L',ports:[...up(R(1,48).map(n=>'Gi1/0/'+n)),
+  ...R(49,50).map(n=>({port:'Gi1/0/'+n,state:'notconnect'})),...up(['Te1/0/1','Te1/0/2'])]}});
+assert.match(cage,/aria-label="Te1\/0\/1/);
+assert.doesNotMatch(cage,/aria-label="Gi1\/0\/49/);
+// Every known model with every port reported: no port twice, and none lost
+// unless another name of the same cage is drawn.
+let drawn = 0;
+for (const [id,[name,runs,platform]] of Object.entries(ctx.switchModels)) {
+  const model = platform==='iosxe' ? name.replace(/^Catalyst\s+/i,'').replace(/^(?=2960|3650|3850)/,'WS-C').replace(/^(?=1[03]00|9\d)/,'C') : name;
+  if (!face.panelFor(model)) continue;
+  drawn++;
+  const ports = runs.split(';').flatMap(run=>{
+    const m = /^(.*)\{(\d+)-(\d+)\}(.*)$/.exec(run.split('=')[0]);
+    return m ? R(+m[2],+m[3]).map(n=>m[1]+n+m[4]) : [run.split('=')[0]];
+  });
+  const shown = face.layout({platform,latest:{model,ports:up(ports)}}).flatMap(u=>[...u.items,...u.rear]).flatMap(i=>i.slots||[]).filter(x=>x.p).map(x=>x.p.port);
+  assert.equal(new Set(shown).size,shown.length,id+' draws a port twice');
+  const lost = ports.filter(p=>!shown.includes(p) && !/^(?:ge-0\/[01]\/|(?:Gi|Te|Hu)1\/0\/)/.test(p));
+  assert.deepEqual(lost,[],id);
+}
+assert(drawn>600,drawn+' models with a panel');
 // No panel lists a socket twice, and every entry names its cage.
 for (const [make,names] of Object.entries({
   watchguard:['M270','M470','M290','M590','M690','M295','M395','M495','M595','M695','M4800','M5800','M4850','M5850','M6850','NV5','T115-W','T40','T145','T175','T185','T85'],

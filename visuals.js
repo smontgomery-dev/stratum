@@ -130,6 +130,19 @@ const switchFace = (() => {
   // labels printed on the panel, so Junos banks start at 0. Uplink modules,
   // breakout lanes and modular line cards are never assumed.
   const catalog = [
+    // FortiSwitch models with more than the copper ports and cages their name states
+    [/^FortiSwitch 424E-FIBER$/i, [[1,24,'SFP'],[25,28,'SFP+']]],
+    [/^FortiSwitch 548D/, [[1,48,T1],[49,52,'SFP+'],[53,54,'QSFP+']]],
+    [/^FortiSwitch 1024E/, [[1,24,'SFP+'],[25,26,'QSFP28']]],
+    [/^FortiSwitch T1024[EF]/, [[1,24,T10],[25,26,'QSFP28']]],
+    [/^FortiSwitch 1048[EG]/, [[1,48,'SFP+'],[49,54,'QSFP28']]],
+    [/^FortiSwitch 2048F/, [[1,48,'SFP28'],[49,56,'QSFP28'],[57,58,'SFP+']]],
+    [/^FortiSwitch 3032E/, [[1,32,'QSFP28']]],
+    [/^FortiSwitch 3032G/, [[1,32,'QSFP28'],[33,34,'SFP+']]],
+    [/^DCS-7280CR-48\b/, [[1,48,'QSFP28'],[49,56,'QSFP+']]],
+    // Juniper models whose library entry lists ge and xe for the same cage
+    [/^EX4600-40F\b/, [[0,23,'SFP+'],[24,27,'QSFP+']]],
+    [/^QFX5100-96S\b/, [[0,95,'SFP+'],[96,103,'QSFP+']]],
     // Cisco Nexus
     [/^N9K-C93108TC-(?:EX|FX3P|FX3|FX)\b/, [[1,48,T10],[49,54,'QSFP28']]],
     [/^N9K-C93180YC-(?:EX|FX3|FX)\b/, [[1,48,'SFP28'],[49,54,'QSFP28']]],
@@ -346,11 +359,11 @@ const switchFace = (() => {
   }
   // A FortiSwitch model number ends in its copper port count; the SFP cages follow.
   function fortiBanks(model) {
-    const m = /^FortiSwitch [1245](08|24|48)[A-Z](?:-F?POE)?$/.exec(String(model||''));
+    const m = /^FortiSwitch [1-6](08|24|48)[A-Z](?:-F?POE)?$/.exec(String(model||''));
     return m && [[1,+m[1],T1],[+m[1]+1,+m[1]+(m[1]==='08'?2:4),'SFP']];
   }
   function hardware(model) {
-    const forti = fortiBanks(model);
+    const forti = !/^FortiSwitch (?:548D|424E-F[Ii])/.test(String(model||'')) && fortiBanks(model);
     if (forti) return forti;
     const map = sockets(model);
     if (map) {
@@ -374,16 +387,18 @@ const switchFace = (() => {
   const modularNexus = model => /^N[79]K-C9[45]\d\d\b|^N7K/i.test(cleanModel(model));
 
   // On these models the 10G uplinks are numbered from 1 again, beside gi1 and up.
-  const businessUplinks = model => /^CBS[23]\d0-.*-\dX\b/i.test(cleanModel(model));
+  const businessUplinks = model => /^(?:CBS[23]\d0-.*-\dX|C1300-\d+(?:T|F?P|MGP)-\dX|C1000-\d+(?:T|F?P)-\dX|WS-C2960(?:S|XR?|RX)-\d+[A-Z]*D-)/i.test(cleanModel(model));
+  // Fast Ethernet Catalysts with Gi0/1 and Gi0/2 beside Fa0/1 and up.
+  const fastUplinks = model => /^WS-C2960(?:[-+]|C-|CPD-)/i.test(cleanModel(model));
 
-  const family = /^(eth(?:ernet)?|gi(?:gabitethernet)?|fa(?:stethernet)?|te(?:ngigabitethernet)?|twe(?:ntyfivegige)?|tw(?:ogigabitethernet)?|fi(?:vegigabitethernet)?|fo(?:rtygigabitethernet)?|hu(?:ndredgig(?:abitethernet|e))?|twohundredgige|fourhundredgige)\s*(\d+(?:\/\d+){0,3})(?::(\d+))?$/i;
+  const family = /^(eth(?:ernet)?|gi(?:gabitethernet)?|fa(?:stethernet)?|te(?:ngigabitethernet)?|twe(?:ntyfivegig(?:abitethernet|e))?|tw(?:ogigabitethernet)?|fi(?:vegigabitethernet)?|fo(?:rtygigabitethernet)?|hu(?:ndredgig(?:abitethernet|e))?|twohundredgige|fourhundredgige)\s*(\d+(?:\/\d+){0,3})(?::(\d+))?$/i;
 
   // Returns {unit, title, module, primary, number, lane, family} or null for
   // interfaces with no front-panel socket (VLANs, aggregates, management).
   function parse(name,platform,model) {
     const port = String(name||'').trim();
     let m;
-    if ((m = /^Port (\d+)$/i.exec(port))) return {unit:'',module:'',number:+m[1],family:'port'};
+    if ((m = /^Port (\d+)$/i.exec(port))) return {unit:'',module:'',primary:true,number:+m[1],family:'port'};
     if (platform==='fortiswitch') return (m = /^port(\d+)$/.exec(port)) ? {unit:'',module:'',primary:true,number:+m[1],family:'port'} : null;
     if ((platform==='aoscx' || !platform) && (m = /^(\d+)\/(\d+)\/(\d+)$/.exec(port)))
       return {unit:m[1],title:'Member '+m[1],module:m[2],primary:m[2]==='1',number:+m[3]};
@@ -403,6 +418,7 @@ const switchFace = (() => {
       const unit = path.length===3 ? String(path[0]) : '';
       return {unit,title:unit && 'Member '+unit,module:'Te',primary:false,number:path.at(-1),family:fam};
     }
+    if (/^gi/i.test(fam) && path.length===2 && fastUplinks(model)) return {unit:'',module:'Gi',primary:false,number:path[1],family:fam};
     const nexus = platform==='nxos' || (!platform && /^eth/i.test(fam) && path.length>=2);
     if (platform==='eos' || (!platform && /^eth/i.test(fam) && path.length===1)) {
       if (path.length===1) return {unit:'',module:'',primary:true,number:path[0],family:fam};
@@ -438,7 +454,12 @@ const switchFace = (() => {
   // Physical front panels, checked against vendor drawings and photos in the
   // NetBox device-type library. Tokens, left to right:
   //   a-b      built-in ports a..b in two rows (odd or first number on top)
-  //   a-b:1    one row; a-b:3 three rows (2U panels)
+  //   a-b:1    one row; a-b:3 three rows
+  //   a,b,c-d  a list, filled column by column in the order printed
+  //   af ac    the socket is a cage (f) or copper (c), whatever the library says
+  //   ^a ^af   the copper (or cage) twin of a combo port, drawn for position only
+  //   a/M@b    one cage with two interface names: a, or port b of module M when that is in use
+  //   /        the next row of a 2U panel
   //   a-*      from a to the model's last built-in port
   //   M@a-b    ports of module or PIC M; M@* every socket of that module
   //   nm       a network-module slot holding every port of module 1
@@ -450,51 +471,224 @@ const switchFace = (() => {
     for (let n=first;n<=last;n+=size) out.push(`${n}-${Math.min(last,n+size-1)}${rows}`);
     return out.join(' ');
   };
+  const pairs = (first,last,rows) => blocks(first,last,2,rows);
+  // Three sockets to a column, the third from the upper number range (1, 2, 33 · 3, 4, 34).
+  const triples = (first,third) => [0,1,2,3].map(k=>[0,1].map(i=>{
+    const n = first+4*k+2*i;
+    return `${n},${n+1},${third+2*k+i}`;
+  }).join(',')+':3').join(' ');
+  // Cages counted down two rows of a 2U panel: 1-2 over 3-4, 5-6 over 7-8.
+  const folded = (first,last) => {
+    const out = [];
+    for (let n=first;n<=last;n+=4) out.push(`${n}-${n+1}`);
+    return out.join(' ');
+  };
+  const arubaName = '(?:[A-Z]{1,2}\\d\\w*\\s+)?';
+  const aruba = text => new RegExp('^'+arubaName+text,'i');
   const panels = [
-    // Cisco Catalyst: blocks of 12, uplink network module or fixed uplinks on the right
-    [/^C9[23]00X?-(24|48)/, m=>`id ${blocks(1,+m[1],12)} nm`],
-    [/^C9[23]00LM?-(24|48)/, m=>`id ${blocks(1,+m[1],12)} | [ 1@*:1 ]`],
-    [/^C9300X-(12|24)Y/, m=>`id ${blocks(1,+m[1],12)} nm`],
-    [/^WS-C3[68]50-(24|48)/, m=>`id ${blocks(1,+m[1],12)} nm`],
-    [/^WS-C2960XR?-48/, ()=>`mc id ${blocks(1,48,12)} | 49-50 51-52`],
-    [/^WS-C2960XR?-24/, ()=>'mc id ~12 1-12 13-24 | 25-26 27-28'],
+    // Cisco Catalyst: ports on the right, uplink network module or fixed uplinks beside them
+    [/^C9300X-12Y/, ()=>'id ~12 1-6:1 7-12:1 nm'],
+    [/^C9[23]00X?-(24|48)/, m=>`id ${m[1]==='24'?'~12 ':''}${blocks(1,+m[1],12)} nm`],
+    [/^C9[23]00LM?-(24|48)/, m=>`id ${m[1]==='24'?'~12 ':''}${blocks(1,+m[1],12)} | [ ${/-4[GXY]\b/.test(m.input) ? '1@1f-4f:1' : '1@*:1'} ]`],
+    [/^C9200CX-(8|12)\w*-2X(?:2G|GH|H)\b/, m=>/UXG/.test(m[0]) ? 'id usb 1-8 ~5 | 1@1-2:1' : `id usb ${m[1]==='12'?'1-12':'1-8 ~3'} | 1@1-2:1 1@3-4:1`],
+    [/^C9200CX-8/, ()=>'id usb 1-8 ~5 | 1@1-2:1'],
+    [/^WS-C3850-24XS/, ()=>`id ${blocks(1,24,6,':1')} nm`],
+    [/^WS-C3850-12X48U/, ()=>`id ${blocks(1,48,12)} nm`],
+    [/^WS-C3[68]50-(24|48)/, m=>`id ${m[1]==='24'?'~12 ':''}${blocks(1,+m[1],12)} nm`],
+    [/^WS-C2960(?:XR?|RX)-(24|48)([A-Z]+)-/, m=>{
+      const n = +m[1];
+      const up = m[2].endsWith('D') ? `${n+1}/Te@1,${n+2}/Te@2:1` : m[2]==='PSQ' ? '25f-26f:1 27c-28c:1' :
+        /-LL$/.test(m.input) ? `${n+1}-${n+2}` : `${n+1}-${n+2} ${n+3}-${n+4}`;
+      return `mc id ${n===24?'~12 ':''}${blocks(1,n,12)} | ${up}`;
+    }],
+    [/^WS-C2960S-(24|48)([A-Z]+)-/, m=>{
+      const n = +m[1];
+      return `id ${n===24?'~12 ':''}${blocks(1,n,12)} | ${m[2].endsWith('D') ? `Te@1/P@${n+1},2/P@${n+2}:1` : /TS-S$/.test(m.input) ? `${n+1}f-${n+2}f:1` : `${n+1}f-${n+4}f:1`} usb mc`;
+    }],
+    [/^WS-C2960[-+]48PST/, ()=>`id ${blocks(1,48,12)} | Gi@1f,3c,2f,4c`],
+    [/^WS-C2960[-+](24|48)([TLP])C-/, m=>`id ${m[1]==='24'?'~12 ':''}${blocks(1,+m[1],12)} | Gi@1f,^1,2f,^2`],
+    [/^WS-C2960[-+](24|48)[TL]T-/, m=>`id ${m[1]==='24'?'~12 ':''}${blocks(1,+m[1],12)} | Gi@1c-2c:1`],
+    [/^WS-C2960C-(8|12)[TP]C/, m=>`id con ${m[1]==='8'?'~2 1-8':'1-12'} | Gi@1f,^1,2f,^2`],
+    [/^WS-C2960CG-8TC/, ()=>'id usb con 1-4:1 5-8:1 | 9f,^9,10f,^10'],
+    [/^WS-C2960CPD-8/, ()=>'id con 1-8:1 | Gi@1-2:1'],
+    [/^WS-C2960CX-8/, ()=>'id usb con 1-4 5-8 ~4 | 9-10:1 11-12:1'],
+    [/^WS-C2960L-8/, ()=>'id con 1-8 ~8 | 9-10'],
     [/^C9500-48Y4C/, ()=>'id mc 1-24 25-48 | 49-52'],
     [/^C9500-24Y4C/, ()=>'id mc 1-24 ~10 | 25-28'],
     [/^C9500-16X/, ()=>'id mc ~12 1-8 9-16 nm'],
-    [/^C9500-32C/, ()=>`id mc ${blocks(1,32,2)}`],
-    // Cisco Business: ports on the right, four cages in one row (24) or two by two (48)
-    [/^CBS[23]\d0-8\w*(?:-E)?-2G\b/, ()=>'id con 1-4:1 5-8:1 | 9-10:1'],
-    [/^CBS[23]\d0-16\w*-2G\b/, ()=>'id con ~16 1-8 9-16 | 17-18:1'],
-    [/^CBS[23]\d0-24(?:T|P|FP|PP)-4([GX])\b/, m=>`id con ~8 1-12 13-24 | ${m[1]==='X' ? 'Te@1-4:1' : '25-28:1'}`],
-    [/^CBS[23]\d0-48(?:T|P|FP|PP)-4([GX])\b/, m=>`id con ${blocks(1,48,12)} | ${m[1]==='X' ? 'Te@1-4' : '49-52'}`],
+    [/^C9500-32C/, ()=>`id mc ${pairs(1,32)}`],
+    // Each odd 40G cage is also a 100G port: 1 or 33, 3 or 34 and so on
+    [/^C9500-32QC/, ()=>'id mc '+Array.from({length:16},(_,i)=>`${2*i+1}/P@${33+i},${2*i+2}`).join(' ')],
+    // Catalyst 1000, Catalyst 1300 and Cisco Business share a housing: four cages
+    // in one row beside 24 ports, two by two beside 48
+    [/^CBS250-8(?:PP|T)-D\b/, ()=>'id usb 1-4:1 5-8:1'],
+    [/^C1300-12XS\b/, ()=>'id con 1-6:1 7-10:1 | ^11-12 11f-12f mgmt'],
+    [/^C1300-12XT-2X\b/, ()=>'id con ~4 1-12 | 13-14:1 mgmt'],
+    [/^C1300-16XTS\b/, ()=>'id con 1-8 | 9-12:1 13-16:1 mgmt'],
+    [/^C1300-24XS\b/, ()=>'id con 1-6:1 7-12:1 13-18:1 19-20:1 | ^21-24 21f-24f mgmt'],
+    [/^C1300-24XT\b/, ()=>'id con ~8 1-12 13-20,^21-24 | 21f-24f:1 mgmt'],
+    [/^C1300-24XTS\b/, ()=>'id con ~4 1-12 | 13-16:1 17-20:1 21-24:1 mgmt'],
+    [/^C1300-8MGP-2X\b/, ()=>'id con 1-4:1 5-8:1 | Te@1-2:1'],
+    [/^(?:CBS[23]\d0|C1[03]00)-8\w*(?:-E)?-2G\b/, ()=>'id con 1-4:1 5-8:1 | ^9-10:1 9f-10f:1'],
+    [/^(?:CBS[23]\d0|C1[03]00)-16\w*(?:-E)?-(?:2G|4X)\b/, m=>`id con ~4 1-8 ~2 9-16 | ${/4X/.test(m[0]) ? 'Te@1-4:1' : '17-18:1'}`],
+    [/^(?:CBS[23]\d0|C1[03]00)-24(?:T|P|FP|PP|MGP)-4([GX])\b/, m=>`id con ~8 1-12 13-24 | ${m[1]==='X' ? 'Te@1-4:1' : '25-28:1'}`],
+    [/^(?:CBS[23]\d0|C1[03]00)-48(?:T|P|FP|PP|MGP)-4([GX])\b/, m=>`id con ${blocks(1,48,12)} | ${m[1]==='X' ? 'Te@1-4' : '49-52'}`],
     // Cisco Nexus
-    [/^N9K-C93(?:180YC|108TC)-(?:EX|FX3P|FX3|FX)\b/, ()=>`id ${blocks(1,48,16)} | ${blocks(49,54,2)}`],
-    [/^N9K-C9348GC-FXP\b/, ()=>`id ${blocks(1,48,12)} | 49-52 53-54`],
-    [/^N9K-C9336C-FX2\b/, ()=>`id ${blocks(1,36,2)}`],
+    [/^N9K-C93(?:180YC|108TC)-(?:EX|FX3[HPS]?|FX)\b/, ()=>`id ${blocks(1,48,16)} | ${pairs(49,54)}`],
+    [/^N9K-C9348GC-FX(?:P|3)/, ()=>`id ${blocks(1,48,12)} | 49-52 53-54`],
+    [/^N9K-C9336C-FX2\b/, ()=>`id ${pairs(1,36)}`],
     [/^N9K-C93240YC-FX2\b/, ()=>`id ${blocks(1,48,24,':3')} | ${blocks(49,60,3,':3')} mc`],
-    [/^N3K-C3172(?:PQ|TQ)\b/, ()=>'id 1-24 25-48 | 49-54'],
-    // Arista: 48-port leaf switches carry the 100G cages in the middle
-    [/^DCS-7(?:050SX3|280SR3[AKM]?|050TX3)-48(?:YC8|C8)\b/, ()=>'id 1-12 13-24 | 49-56 | 25-36 37-48'],
-    [/^DCS-7050CX3M?-32S\b/, ()=>`id 33-34 | ${blocks(1,32,4)} | mc`],
-    [/^(?:CCS|DCS)-720XP-48ZC2\b/, ()=>'id 1-16 17-24 25-40 41-48 | 49-52 53-54'],
-    [/^(?:CCS|DCS)-720XP-24ZY4\b/, ()=>'id 1-16 ~12 17-24 | 25-28'],
-    [/^DCS-7010TX?-48\b/, ()=>`id ${blocks(1,48,16)} | 49-52 mc`],
+    [/^N9K-C93(?:216TC|360YC)-FX2\b/, ()=>`id ${blocks(1,48,16)} | ${pairs(97,102)} / ${blocks(49,96,16)} | ${pairs(103,108)}`],
+    [/^N9K-C93120TX\b/, ()=>`id ${blocks(1,48,16)} | ${pairs(97,102)} / ${blocks(49,96,16)} | mgmt con usb`],
+    [/^N9K-C93128TX\b/, ()=>`id mc ${blocks(1,48,16)} / usb ~1 ${blocks(49,96,16)}`],
+    [/^N9K-C9396[PT]X\b/, ()=>`id usb mc ${blocks(1,48,16)}`],
+    [/^N9K-C9372PX(?:-E)?\b/, ()=>'id 1-24 25-48 | 49-54'],
+    [/^N9K-C9372TX(?:-E)?\b/, ()=>`id ${blocks(1,48,16)} | 49-54`],
+    [/^N9K-C9316D-GX\b/, ()=>`id ~5 ${pairs(1,16)} ~5`],
+    [/^N9K-C93180LC-EX\b/, ()=>`id ${pairs(1,32)}`],
+    [/^N9K-C9332C\b/, ()=>`id 33-34 | ${pairs(1,32)}`],
+    [/^N9K-C9332D-GX2B\b/, ()=>`id 33-34 | 1-2 ${blocks(3,30,4)} 31-32`],
+    [/^N9K-C9332PQ\b/, ()=>`id ${pairs(1,26)} | ${pairs(27,32)}`],
+    [/^N9K-C9336PQ\b/, ()=>`id ${pairs(1,36)} / usb mc`],
+    [/^N9K-C93600CD-GX\b/, ()=>`id ${pairs(1,28)} | ${pairs(29,36)}`],
+    [/^N9K-C9364C-GX\b/, ()=>`id ${folded(1,62)} / ${folded(3,64)}`],
+    [/^N9K-C9364C\b/, ()=>`id ~2 ${folded(1,62)} / 65-66 ${folded(3,64)}`],
+    [/^N9K-C9364D-GX2A\b/, ()=>`id mc ${pairs(1,32)} / 65-66 ${pairs(33,64)}`],
+    [/^N3K-C3172PQ\b/, ()=>'id 1-24 25-48 | 49-54'],
+    [/^N3K-C3172T/, ()=>`id ${blocks(1,48,16)} | 49-54`],
+    [/^N3K-C31108(?:PC-V|TC-V|TCV)/, ()=>`id ${blocks(1,48,16)} | ${pairs(49,54)}`],
+    [/^N3K-C3132Q-40G/, ()=>`id mgmt con usb 33-36 | ${blocks(1,32,8)}`],
+    [/^N3K-C3132Q-V\b/, ()=>`id ${pairs(1,32)}`],
+    [/^N3K-C3232C\b/, ()=>`id 33f-34f | ${pairs(1,32)}`],
+    // Arista: many leaf switches carry the 100G cages in the middle
+    [/^DCS-7(?:050SX3|280SR3[AKM]?|050TX3|050S[DP]X4)-48(?:YC8|C8|D8)/, ()=>'id 1-12 13-24 | 49-56 | 25-36 37-48'],
+    [/^DCS-7(?:050CX3M?-32[SC]|060CX2?-32S)/, ()=>`id 33-34 | ${blocks(1,32,4)} | mc`],
+    [/^(?:CCS|DCS)-710P-16P\b/, ()=>'id con usb 1-12 | 13-16:1 | 17-18:1'],
+    [/^(?:CCS|DCS)-720D[FPT]-48/, ()=>`id mc usb ${blocks(1,48,12)} | 49-52`],
+    [/^(?:CCS|DCS)-720D[PT]-24/, m=>'id mc usb ~12 1-12 13-24 | 25f-28f'],
+    [/^(?:CCS|DCS)-720XP-96ZC2/, ()=>'id 1-16 17-24 25-40 41-48 | 97 99-100 mc usb / 49-64 65-72 73-88 89-96 | 98 101-102'],
+    [/^(?:CCS|DCS)-720XP-48TXH-2C/, ()=>`id ${blocks(1,48,16)} | 49-52 53-54`],
+    [/^(?:CCS|DCS)-720XP-48(ZC2|Y6)\b/, m=>`id 1-16 17-24 25-40 41-48 | ${m[1]==='Y6' ? pairs(49,54) : '49-52 53-54'}`],
+    [/^(?:CCS|DCS)-720XP-24(ZY4|Y6)\b/, m=>`id 1-16 ~12 17-24 | ${m[1]==='Y6' ? pairs(25,30) : '25-28'}`],
+    [/^(?:CCS|DCS)-722XPM-48/, ()=>`id ${blocks(1,48,16)} | 49-52 53-56`],
+    [/^DCS-7010TX-48/, ()=>`id ${blocks(1,48,12)} | 49-52 mc usb`],
+    [/^DCS-7010T-48\b/, ()=>`id ${blocks(1,48,16)} | 49-52 mc`],
+    [/^DCS-7020SRG?-24C2\b/, ()=>'id 1-24 ~10 | 25-26:1 mc'],
+    [/^DCS-7020SR-32C2\b/, ()=>'id 1-16 | 33-34:1 | 17-32 mc'],
+    [/^DCS-7020TRA?-48\b/, ()=>`id 1-12 13-24 | ${pairs(49,54)} | 25-36 37-48 usb`],
+    [/^DCS-7050CX4-24D8\b/, ()=>`id ${pairs(1,24)} | ${pairs(25,32)} | 33f-34f`],
+    [/^DCS-7050CX4M-48D8\b/, ()=>`id ${blocks(1,12,4)} | 49-52:1 | ${blocks(13,24,4)} mc / ${blocks(25,36,4)} | 53-56:1 | ${blocks(37,48,4)} 57f-58f`],
+    [/^DCS-70(?:50DX4M?-32S|[56]0PX4-32S?|60PX5-64E)\b/, ()=>`id ${blocks(1,32,8)} | 33-34`],
+    [/^DCS-7060DX4-32\b/, ()=>`id ${blocks(1,32,4)} | 33-34`],
+    [/^DCS-7060DX5-32\b/, ()=>`id ${pairs(1,32)} | 33`],
+    [/^DCS-7060DX5-64E?\b/, ()=>`id ${pairs(1,32)} | 33-34`],
+    [/^DCS-7060DX5-64S\b/, ()=>`id ${pairs(1,32)} | mc / ${pairs(33,64)} | 65-66`],
+    [/^DCS-7050QX-32S\b/, ()=>`id 1-4 | ${blocks(5,36,4)} | mc usb`],
+    [/^DCS-7050SX2?-128\b/, ()=>`id ${blocks(1,48,16)} | 97-100 con usb / ${blocks(49,96,16)} | 101-104 mgmt`],
+    [/^DCS-7050[ST]X-64\b/, ()=>`id ${blocks(1,48,16)} | 49-52 mc usb`],
+    [/^DCS-7050TX-48\b/, ()=>'id 1c-16c ~8 17c-32c | 33-36 mc usb'],
+    [/^DCS-7050TX-72Q\b/, ()=>`id ${blocks(1,48,16)} | ${pairs(49,54)} usb`],
+    [/^DCS-70(?:50SX2?-72Q|60SX2-48YC6)\b/, ()=>`id 1-24 25-48 | ${pairs(49,54)} usb`],
+    [/^DCS-7050SX3-24YC4C/, ()=>'id 1-12 ~6 | 25-28:1 | ~6 13-24'],
+    [/^DCS-7050SX3-48YC12\b/, ()=>`id ${triples(1,33)} | ${blocks(49,60,4)} | ${triples(17,41)}`],
+    [/^DCS-7130LBR-48S6QD\b/, ()=>`id ${triples(1,33)} | 49-54:1 | ${triples(17,41)}`],
+    [/^DCS-7050SX3-96YC8\b/, ()=>'id 1-24 | 97-100 | 25-48 mc usb / 49-72 | 101-104 | 73-96 105-106'],
+    [/^DCS-7132LB-48Y4C\b/, ()=>'id 1-12 13-24 | 49-52 | 25-36 37-48 mc usb'],
+    [/^DCS-7(?:160|280SR2?[AK]?)-48Y?C6/, ()=>`id 1-24 | ${pairs(49,54)} | 25-48 usb`],
+    [/^DCS-7280TR-48C6\b/, ()=>`id 1-12 13-24 | ${pairs(49,54)} | 25-36 37-48 usb`],
+    [/^DCS-7280TR3-40C6\b/, ()=>`id ${blocks(1,40,8)} | ${pairs(41,46)} mc usb`],
+    [/^DCS-7280SR3E?-40YC6\b/, ()=>`id ${blocks(1,40,4)} | ${pairs(41,46)}`],
+    [/^DCS-7280SE-68\b/, ()=>`id ${blocks(1,48,16)} | 49-50:1 mc usb`],
+    [/^DCS-7260CX3-64E?\b/, ()=>`id ${blocks(1,32,4)} 65-66 / ${blocks(33,64,4)} mc`],
+    [/^DCS-7280CR-48\b/, ()=>`id 49-50 | ${pairs(1,24)} | 51-52 / 53-54 | ${pairs(25,48)} | 55-56 mc`],
+    [/^DCS-7280CR2[AK]?-60\b/, ()=>`id ${pairs(1,30)} / ${pairs(31,60)} mc`],
+    [/^DCS-7280CR2[AK]?-30\b/, ()=>`id ${pairs(1,30)} usb`],
+    [/^DCS-7280CR3M?K?-32[DP]4/, ()=>`id 1-8 9-16 | ${pairs(33,36)} | 17-24 25-32`],
+    [/^DCS-7280CR3K?-96\b/, ()=>`id ${blocks(81,96,2,':1')} con usb mgmt / ${blocks(1,40,4)} / ${blocks(41,80,4)}`],
+    [/^DCS-7280CR3A-72\b/, ()=>`id ${blocks(1,36,4)} mc / ${blocks(37,72,4)}`],
+    [/^DCS-7280CR3AM-24D12\b/, ()=>`id 1-12 | ${pairs(25,36)} | 13-24 mc`],
+    [/^DCS-7280CR3K?-36[AS]\b/, ()=>`id ${blocks(1,36,4)} mc`],
+    [/^DCS-7280[DP]R3K?-24\b/, ()=>`id ${pairs(1,24)}`],
+    [/^DCS-7280DR3A-54\b/, ()=>`id ${blocks(1,54,3,':3')} | mc 55f-56f`],
+    [/^DCS-7280QR-C36\b/, ()=>`id ${blocks(1,12,4)} | 25-30 31-36 | ${blocks(13,24,4)} mc`],
+    [/^DCS-7280QR-C72M?\b/, ()=>`id ${blocks(1,12,4)} | ${blocks(13,24,4)} | ${blocks(25,36,4)} / ${blocks(37,48,4)} | ${blocks(49,60,4)} | ${blocks(61,72,4)} mc`],
+    [/^DCS-7280QRA-C36SM?\b/, ()=>`id ${blocks(1,36,6)} usb`],
     // Juniper: Junos numbers from 0; uplink PICs on the right, EX4300/EX4400 QSFP PIC 1 on the rear
-    [/^EX(?:2300|3400)-(24|48)(?:T|P)\b/, m=>`${blocks(0,+m[1]-1,12)} | 1@*:1 id`],
-    [/^EX4[34]00-(24|48)(?:T|P|F)\b/, m=>`${blocks(0,+m[1]-1,12)} | [ 2@*:1 ] id rear 1@*:1`],
+    [/^EX2300-C-12/, ()=>'id 0-11 ~2 | 1@0-1:1 usb mc'],
+    [/^EX(?:2[23]|3[34])00-(24|48)(?:T|P)\b/, m=>`${m[1]==='24'?'~12 ':''}${blocks(0,+m[1]-1,12)} | 1@*:1 id`],
+    [/^EX4000-12/, ()=>'id ~4 0-11 | 1@0-3:1 mgmt usb con'],
+    [/^EX4000-8P/, ()=>'id ~4 0-7 | 1@0-1 1@2-3:1 mgmt usb con'],
+    [/^EX4000-(24|48)/, m=>`id ${m[1]==='24'?'~12 ':''}${blocks(0,+m[1]-1,12)} | 1@0-3 usb`],
+    [/^EX4100-F-12/, ()=>'id 0-11 ~2 | 1@0-3:1 rear 2@0-1:1'],
+    [/^EX4100-(24|48)/, m=>`id ${m[1]==='24'?'~12 0-7 8-23':blocks(0,47,16)} | 1@0-3 2@0-3`],
+    [/^EX4300-48MP\b/, ()=>`${blocks(0,47,12)} | [ 2@*:1 ] id rear 1@*:1`],
+    [/^EX4[34]00-(24|48)(?:T|P|F)\b/, m=>`${blocks(0,+m[1]-1,12)} ${m[1]==='24'?'~12 ':''}| [ 2@*:1 ] id rear 1@*:1`],
+    [/^EX4600-40F\b/, ()=>'id 0-11 12-23 24-27 | [ 1@* ] [ 2@* ]'],
+    [/^EX4650-48Y\b/, ()=>`id ${blocks(0,47,16)} | 48-55`],
     [/^QFX5120-48[YT]M?\b/, ()=>`id ${blocks(0,47,16)} | 48-*`],
+    [/^QFX5120-32C\b/, ()=>`id ${blocks(0,31,8)} | mc 32-33 usb`],
     [/^QFX5110-48S\b/, ()=>`mgmt ${blocks(0,47,12)} | 48-*`],
     [/^QFX5100-48[ST]\b/, ()=>`id ${blocks(0,47,12)} | 48-*`],
+    [/^QFX5100-24Q\b/, ()=>`id ${blocks(0,23,6)} | [ 1@* ] [ 2@* ]`],
+    [/^QFX5100-96S\b/, ()=>`id ${blocks(0,47,12)} | 96-99 / ${blocks(48,95,12)} | 100-103`],
+    [/^QFX5210-64C\b/, ()=>`id ${blocks(0,31,4)} | mc 64f-65f / ${blocks(32,63,4)}`],
+    [/^QFX5220-32CD\b/, ()=>`id ${blocks(0,31,4)} | 32-33 mc usb`],
     // Dell
     [/^S5248F-ON\b/, ()=>`id ${blocks(1,48,16)} | 49-52 53-56`],
     [/^S5232F-ON\b/, ()=>`id ${blocks(1,32,4)} | 33-34`],
-    [/^N3248(?:TE|P|PXE)-ON\b/, ()=>`id ${blocks(1,48,12)} | 49-*`],
-    // HPE Aruba: identity and console on the right; 6100 and 2930F uplinks on the left
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?6[23]00[FM][ -](24|48)G\b/, m=>m[1]==='48' ? `${blocks(1,48,12)} | 49-52 mc id` : '~24 1-12 13-24 | 25-28 mc id'],
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?(?:6100|2930F)[ -](24|48)G\b/, m=>m[1]==='48' ? `49-50 51-52 | ${blocks(1,48,12)} con id` : '25-26 27-28 | ~18 1-12 13-24 con id'],
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-32C\b/, ()=>`${blocks(1,32,8)} | mc id`],
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?8325-48Y8C\b/, ()=>`${blocks(1,48,6)} | 49-52 53-56 id mc`],
-    [/^(?:[A-Z]{1,2}\d\w*\s+)?8360-48Y6C\b/, ()=>`${blocks(1,48,16)} | 49-54 id mc`]
+    [/^S4128F-ON\b/, ()=>'id 1-12 13-24 ~2 | 25-26 ~2 | 27-30 ~8 usb'],
+    [/^N3248TE-ON\b/, ()=>`id ${blocks(1,48,12)} | mc 49-52:1 usb rear 53-54:1`],
+    [/^N3248(?:P|PXE)-ON\b/, ()=>`id ${blocks(1,48,12)} | 49-*`],
+    // HPE Aruba: identity and console on the right; 2530 on the left; 2540, 2930F, 6000 and 6100 uplinks on the left
+    [/^2530-8G?\b/, ()=>'con id ~4 1-8 ~2 | ^9-10:1 9-10:1'],
+    [/^2530-24\b/, ()=>'con id ~8 1-12 13-24 | 25-26:1 27-28:1'],
+    [/^2530-48\b/, ()=>`con id ${blocks(1,48,12)} | 49,51,50,52`],
+    [/^2530-(24|48)G\b(?!.*2SFP)/, m=>m[1]==='48' ? `con id ${blocks(1,48,12)} | 49-52` : 'con id ~12 1-12 13-24 | 25-28'],
+    [/^2930F-8G\b/, ()=>'9-10:1 | ~4 1-8 ~4 con id'],
+    [aruba('(?:2930F|6[012]00F?)[ -]12G\\b'), ()=>'15-16:1 | 13-14:1 | 1-12 con id'],
+    [/^2930M-(24|48)G\b/, m=>m[1]==='48' ? `${blocks(1,48,12)} | ^45f-48f mgmt usb con id` : '~12 1-12 13-24 | ^21f-24f mgmt usb con id'],
+    [/^2930M-24SR\b/, ()=>`${blocks(1,24,4,':1')} | mgmt usb con id`],
+    [/^3810M[ -](24|48)G\b/, m=>`${m[1]==='48' ? '' : '~12 '}${blocks(1,+m[1],12)} | usb con [ A@* ] id`],
+    [aruba('6300M[ -]24(?:SFP\\+|SFPP|p SFP\\+)'), ()=>'~12 1-8 9-16 17-24 | 25-28 mc id'],
+    [aruba('6[23]00[FM][ -](24|48)(?:G|SR\\d*)\\b'), m=>m[1]==='48' ? `${blocks(1,48,12)} | 49-52 mc id` : '~12 1-12 13-24 | 25-28 mc id'],
+    [aruba('(?:6[01]00|2540|2930)F?[ -](24|48)[GP]\\b'), m=>m[1]==='48' ? `49-50 51-52 | ${blocks(1,48,12)} con id` : '25-26 27-28 | ~12 1-12 13-24 con id'],
+    [aruba('8320-32Q\\b'), ()=>`${blocks(1,32,8)} | con mgmt usb id`],
+    [aruba('8325-32C\\b'), ()=>`${blocks(1,32,8)} | mc id`],
+    [aruba('8325-48Y8C\\b'), ()=>`${blocks(1,48,6)} | 49-52 53-56 id mc`],
+    [aruba('8360-48Y6C\\b'), ()=>`${blocks(1,48,16)} | 49-54 id mc`],
+    [aruba('8360-48XT4C\\b'), ()=>`${blocks(1,48,16)} | 49-52 id mc`],
+    [aruba('8360-32Y4C\\b'), ()=>'~8 1-16 17-32 | 33-36 id mc'],
+    [aruba('8360-24XF2C\\b'), ()=>'~12 1-8 9-24 | 25-26 id mc'],
+    [aruba('8360-16Y2C\\b'), ()=>'~16 1-16 | 17-18 id mc'],
+    [aruba('8360-12C\\b'), ()=>'~6 1-4:1 ~1 5-8:1 ~1 9-12:1 | id mc'],
+    // FortiSwitch
+    [/^FortiSwitch 108F/, ()=>'id con 1-4:1 5-8:1 | 9-10:1'],
+    [/^FortiSwitch 148F/, ()=>`id con usb ${blocks(1,48,12)} | 49-52`],
+    [/^FortiSwitch 348G/, ()=>`id ${blocks(1,48,12)} | 49-52 mgmt usb con`],
+    [/^FortiSwitch 424E-F[Ii][Bb]/, ()=>'id mgmt usb ~10 1-8 9-16 17-24 | 25-28:1'],
+    [/^FortiSwitch 424E/, ()=>'id mgmt usb ~10 1-12 13-24 | 25-28:1'],
+    [/^FortiSwitch 548D/, ()=>`id mgmt ${blocks(1,48,12)} | 49-52 53-54`],
+    [/^FortiSwitch T?1024[EF]/, ()=>'id ~12 1-12 13-24 | 25-26 mc usb'],
+    [/^FortiSwitch 1048E/, ()=>`id ${blocks(1,48,12)} | 49-54 mc`],
+    [/^FortiSwitch 1048G/, ()=>`id mc usb ${blocks(1,48,16)} | 49-54`],
+    [/^FortiSwitch 2048F/, ()=>`id ${blocks(1,48,6,':3')} | 49-52 53-56 | 57-58 mc usb`],
+    [/^FortiSwitch 3032E/, ()=>`id ${blocks(1,32,8)} | mc usb`],
+    [/^FortiSwitch 3032G/, ()=>`id 33-34 | ${blocks(1,32,8)} | mc usb`],
+    // UniFi
+    [/^USW?[ -](?:Pro[ -]?Max|Enterprise)[ -]?48\b/i, ()=>`id ${blocks(1,48,16)} | 49f-52f`],
+    [/^USW?[ -](?:Pro[ -]?Max|Enterprise)[ -]?24\b/i, ()=>`id ${blocks(1,24,8,':1')} | 25f-26f:1`],
+    [/^USW?[ -]Pro[ -]?Max[ -]?16\b/i, ()=>'id 1-8:1 9-16:1 | 17f-18f:1'],
+    [/^USW?[ -](?:Pro[ -]?)?48\b/i, ()=>`id ${blocks(1,48,12)} | 49f-52f`],
+    [/^USW?[ -](?:Pro[ -]?)?24\b/i, ()=>'id ~12 1-12 13-24 | 25f-26f'],
+    [/^US[ -]16(?:[ -]PoE)?[ -]150W\b/i, ()=>'id ~12 1-16 | 17f-18f'],
+    [/^US[ -](?:16[ -]XG|XG[ -]16)\b/i, ()=>`id ~8 ${blocks(1,12,2,'').replace(/(\d+)-(\d+)/g,'$1f-$2f')} | 13-16:1`],
+    [/^USW[ -]Aggregation\b/i, ()=>'id ~16 1f-2f 3f-4f 5f-6f 7f-8f'],
+    [/^USW[ -]Pro[ -]Aggregation\b/i, ()=>'id ~8 1f-28f | 29f-32f'],
+    [/^USW[ -]Lite[ -]8\b/i, ()=>'id 1-4:1 5-8:1'],
+    [/^(?:ECS|Enterprise Campus)[ -]Aggregation\b/i, ()=>`id 1f-16f 17f-32f 33f-48f | 49f-54f`],
+    [/^ECS[ -]24\b/i, ()=>`id ${blocks(1,24,8,':1')} | 25f-26f:1`],
+    [/^(?:UDM[ -]?Pro|Dream Machine Pro)$/i, ()=>'id ~14 1-8 ~1 9:1 10f-11f'],
+    [/^UXG[ -]?Pro$/i, ()=>'id ~16 1-2 3f-4f']
   ];
   function panelFor(model) {
     const name = cleanModel(model);
@@ -806,14 +1000,15 @@ const switchFace = (() => {
     const at = maker(model,platform);
     if (at) return at.make==='watchguard' ? 'red' : at.make==='fortigate' ? 'white' : at.make!=='panos' ? 'silver' :
       at.name==='PA-410' ? 'white' : /^PA-(?:200|220|500|8\d\d|3[02]\d\d|5[02]\d\d)$/.test(at.name) ? 'blue' : /^PA-\d{4}/.test(at.name) ? 'silver' : 'graphite';
-    if (platform==='cbs' || /^CBS\d/.test(name)) return 'white';
+    if (platform==='cbs' || platform==='fortiswitch' || /^(?:CBS\d|C1300)/.test(name)) return 'white';
+    if (/^(?:C1000|WS-C2960[CL])/.test(name)) return 'silver';
     if (/^WS-C2960/.test(name)) return 'graphite';
     if (/^(?:C9|WS-C3[68]50|N[39]K)/.test(name) || ['iosxe','nxos'].includes(platform)) return 'silver';
     if (platform==='ios') return 'graphite';
     if (/^(?:CCS|DCS)-720/.test(name)) return 'slate';
     if (platform==='eos') return 'slate';
     if (['junos','aoscx','aoss'].includes(platform)) return 'graphite';
-    if (/^unifi/.test(platform||'')) return 'white';
+    if (/^unifi/.test(platform||'')) return 'silver';
     return 'black';
   }
 
@@ -1000,19 +1195,28 @@ const switchFace = (() => {
       data?.get((module??'P')+'|'+number) ||
       (module==null ? map?.find(([a,b])=>number>=a && number<=b)?.[2] : module==='Te' ? 'SFP+' : null) ||
       (item ? (module!=null && shared(platform) ? moduleMedia(item) : familyMedia(item.family)) : '');
-    function bank(module,numbers,rows,name) {
-      let slots;
-      if (module==null) slots = numbers.map(n=>main.get(n) || {number:n,brokenOut:u.breakout.some(b=>b.number===n)});
-      else {
-        const list = modules.get(module) || [];
-        list.forEach(a=>used.add(a));
-        const chosen = shared(platform) ? cages(list) : list.sort((a,b)=>a.number-b.number);
-        const byNumber = new Map(chosen.map(a=>[a.number,a]));
-        slots = numbers.map(n=>byNumber.get(n) || {number:n});
-      }
-      slots = slots.map(s=>{
-        if (s.p) used.add(s);
-        const media = mediaFor(module,s.number,s.p?s:null);
+    // The interface at a place, and every interface name of that cage as placed.
+    const at = (module,n) => {
+      if (module==null) return main.get(n);
+      const list = (modules.get(module)||[]).filter(a=>a.number===n);
+      list.forEach(a=>used.add(a));
+      return shared(platform) ? cages(list)[0] : list.at(-1);
+    };
+    const inUse = item => item && ['live','slow'].includes(state(item.p));
+    function bank(module,specs,rows,name) {
+      const slots = specs.map(spec=>{
+        const n = spec.number;
+        if (spec.twin) return {number:n,label:n,kind:spec.force==='f'?'sfp':'rj45',fixed:`${n} · Shares port ${n}`};
+        let s = at(module,n), from = module;
+        if (s) used.add(s);
+        if (spec.alias) {
+          const other = at(spec.alias.module,spec.alias.number);
+          if (other) used.add(other);
+          if (other && (!s || !inUse(s) && inUse(other))) {s = {...other,number:n}; from = spec.alias.module}
+        }
+        s ||= {number:n,brokenOut:module==null && u.breakout.some(b=>b.number===n)};
+        let media = mediaFor(from,from===module?n:spec.alias.number,s.p?s:null);
+        if (spec.force && !(s.p && reportedMedia(s.p)) && (kindOf(media||'RJ45')==='rj45')!==(spec.force==='c')) media = spec.force==='c' ? 'RJ45' : 'SFP';
         const slot = {...s,media,kind:kindOf(media||'RJ45'),caption:module==null?'':moduleName(module,platform)};
         placed.push(slot);
         return slot;
@@ -1022,30 +1226,33 @@ const switchFace = (() => {
     for (const token of dsl.split(/\s+/)) {
       if (token==='rear') {target = rear; continue}
       if (token==='|') {target.push({type:'divider'}); continue}
+      if (token==='/') {target.push({type:'line'}); continue}
       if (token==='[' || token===']') {target.push({type:token==='['?'open':'close'}); continue}
       if (/^~\d+$/.test(token)) {target.push({type:'gap',cols:+token.slice(1)}); continue}
       if (['id','mgmt','con','mc','usb'].includes(token)) {target.push({type:'deco',what:token}); continue}
       if (token==='nm') {
         const numbers = [...new Set([...known('1'),...cages(modules.get('1')||[]).map(a=>a.number)])].sort((a,b)=>a-b);
         target.push({type:'open',label:'Network module'});
-        bank('1',numbers,numbers.length>4?2:1,'Network module');
+        bank('1',numbers.map(number=>({number})),numbers.length>4?2:1,'Network module');
         if (!numbers.length) target.push({type:'gap',cols:4});
         target.push({type:'close'});
         continue;
       }
-      const m = /^(?:(\w+)@)?(\d+|\*)(?:-(\d+|\*))?(?::([123]))?$/.exec(token);
+      const m = /^(?:(\w+)@)?([\d^*][\w^,*/@-]*)(?::([1-3]))?$/.exec(token);
       if (!m) continue;
-      const module = m[1] ?? null, rows = Number(m[4]||2);
-      let numbers;
+      const module = m[1] ?? null, rows = Number(m[3]||2);
+      let specs = [];
       if (m[2]==='*') {
-        const reported = module==null ? [...main.keys()] :
-          (shared(platform) ? cages(modules.get(module)||[]) : modules.get(module)||[]).map(a=>a.number);
-        numbers = [...new Set([...known(module),...reported])].sort((a,b)=>a-b);
-      } else {
-        const first = +m[2], last = m[3]==='*' ? lastMain : m[3]!=null ? +m[3] : first;
-        numbers = Array.from({length:Math.max(0,last-first+1)},(_,i)=>first+i);
+        const reported = module==null ? [...main.keys()] : (modules.get(module)||[]).map(a=>a.number);
+        specs = [...new Set([...known(module),...reported])].sort((a,b)=>a-b).map(number=>({number}));
+        if (!specs.length && items.at(-1)?.type==='open') target.push({type:'gap',cols:4});
+      } else for (const part of m[2].split(',')) {
+        const [,twin,a,force,b,,to,toNumber] = /^(\^)?(\d+)([cf])?(?:-(\d+|\*)([cf])?)?(?:\/(\w+)@(\d+))?$/.exec(part);
+        const last = b==='*' ? lastMain : b!=null ? +b : +a;
+        for (let number=+a;number<=last;number++) specs.push({number,twin:!!twin,force,
+          alias:to && {module:to==='P'?null:to,number:+toNumber}});
       }
-      bank(module,numbers,rows,module==null?'Ports':moduleName(module,platform));
+      bank(module,specs,rows,module==null?'Ports':moduleName(module,platform));
     }
     // Reported ports the panel does not show (another module, breakouts) follow as reported.
     const rest = new Map();
@@ -1080,6 +1287,7 @@ const switchFace = (() => {
 
   function moduleName(module,platform) {
     if (module==='Te') return '10G uplinks';
+    if (module==='Gi') return 'Gi';
     if (platform==='junos') return 'PIC '+module;
     if (platform==='aoss') return module ? 'Module '+module : '';
     return module==='' ? '' : 'Module '+module;
@@ -1123,6 +1331,13 @@ const switchFace = (() => {
   }
 
   function drawItems(items,unit) {
+    // A 2U panel: its rows above each other, beside the label.
+    if (items.some(i=>i.type==='line')) {
+      const lines = [[]];
+      for (const item of items) item.type==='line' ? lines.push([]) : lines.at(-1).push(item);
+      const label = lines[0][0]?.what==='id' ? [lines[0].shift()] : [];
+      return drawItems(label,unit)+`<div class="face-lines">${lines.map(l=>`<div class="face-line">${drawItems(l,unit)}</div>`).join('')}</div>`;
+    }
     let html = '';
     for (const item of items) {
       if (item.type==='divider') html += '<i class="bank-divider" aria-hidden="true"></i>';
