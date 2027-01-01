@@ -1512,6 +1512,7 @@ input[readonly] {color:var(--muted)}
 #enroll-summary dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px 15px;padding:19px}
 #enroll-summary dd {overflow-wrap:anywhere;font-size:13px}
 #enroll-result {font-size:12px;line-height:1.6;margin:15px 0 18px}
+#enroll .enroll-more[hidden] {display:none}
 #enroll .enroll-more {gap:10px;font-size:13px;cursor:pointer}
 #enroll .enroll-more input {height:16px;width:16px;margin:0;accent-color:var(--orange)}
 #enroll .actions {margin:22px -26px 0;border-top:1px solid var(--line);padding:18px 26px 0}

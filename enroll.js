@@ -137,6 +137,7 @@ const enroll = (() => {
   const fullName=()=>profile().name+' · '+profile().os;
   const currentSite=()=>fields.site.value.trim();
   const knownSite=()=>locations.some(s=>s.name===currentSite());
+  let finished=null; // a UniFi console is added and its logs had something to say
   let step=0,busy=false,testing=null,tested=false;
   let byHand=false; // a firewall from add_firewall.js: it chose the make already
   // The UniFi site field carries the confirmed certificate pin and a non-default port.
@@ -379,6 +380,7 @@ const enroll = (() => {
     $('enroll-summary').innerHTML=`<dl>${rows.map(([label,value])=>`<div><dt>${e(label)}</dt><dd>${e(value)}</dd></div>`).join('')}</dl>`;
     $('enroll-result').textContent=demo?'This simulated '+noun()+' will be available until the page reloads.':
       'Stratum will save the '+noun()+' and queue its first read-only poll.'+(host()?' It appears under Network → Virtual hosts with its '+profile().carries+'.':ups()?' See it under Network → UPS power.':firewall()?' See it under Devices. Its syslog is accepted under Security → Firewall logs.':controller()?' See it under Wireless.':meraki()?' Its switches and appliances appear under Devices after the first poll.':unifi()?'':snmp()?' See its ports, VLANs, neighbors and MACs under Devices.':' Administrators can open its console from the device page.');
+    $('enroll-unifi-logs').closest('label').hidden=!unifi()||demo;
   }
   // A firewall's syslog goes to the site's connector: its port and the firewall's
   // commands belong to the last step (firewall.js logSetup).
@@ -545,6 +547,7 @@ const enroll = (() => {
   wizard.onsubmit=async event=>{
     event.preventDefault();
     if (busy || testing) return;
+    if (finished) return finished();
     if (step===0 && profile().vendor==='ubiquiti' && unifiAsks() && (!unifiWay || unifiWay==='other'))
       return message('enroll-error',unifiWay?'Choose one of the first three.':'Choose how this UniFi equipment is managed.');
     if (step===0 && profile().guided) {
@@ -562,8 +565,16 @@ const enroll = (() => {
     try { await logs?.store() }
     catch(error) { lock(false); return message('enroll-error',error.message) }
     try {
+      const withLogs=unifi() && !demo && $('enroll-unifi-logs').checked;
       const result=demo?window.demoEnroll(data,tenant):await api('devices',data);
       if (!result) return;
+      // The console is asked to send its logs to the Stratum Relay (unifi_logs.py).
+      let said=null;
+      if (withLogs) {
+        $('enroll-result').textContent='The console is added. Turning on its logs…';
+        try { said=await api('devices/'+result.id+'/unifi-logs',{},AbortSignal.timeout(95000)) }
+        catch(error) { said={state:'skip',detail:error.message} }
+      }
       fields.password.value='';
       fields.username.value='';
       $('site').value='';
@@ -573,10 +584,15 @@ const enroll = (() => {
         clearTest();
         fields.name.value=fields.address.value='';
         show(1);
-        message('enroll-success',data.name+' added. Enter the next one, or go back to change its type.');
+        message('enroll-success',data.name+' added. '+(said && said.state!=='none'?said.detail+' ':'')+'Enter the next one, or go back to change its type.');
       } else {
-        dialog.close();
-        if (devices.some(d=>d.id===result.id)) await inspect(result.id);
+        const go=async()=>{ dialog.close(); if (devices.some(d=>d.id===result.id)) await inspect(result.id) };
+        if (!said || ['done','none'].includes(said.state)) return await go();
+        finished=go;
+        $('enroll-result').textContent=data.name+' is added. '+(said.state==='fail'?'Its logs need a look: ':'Logs: ')+said.detail;
+        for (const id of ['enroll-back','enroll-summary','connection-test','enroll-more']) $(id).hidden=true;
+        $('enroll-unifi-logs').closest('label').hidden=true;
+        $('save').innerHTML='Open the console'+icon('right');
       }
     } catch(error) {
       show(1);
@@ -591,6 +607,8 @@ const enroll = (() => {
     if (busy || (!demo && (!admin||!enrollmentEnabled))) return;
     if (!demo && !found?.hand && addFirewall.knows(found?.platform)) return addFirewall.open({...found,make:found.platform});
     wizard.reset();
+    finished=null;
+    for (const id of ['enroll-summary','enroll-more']) $(id).hidden=false;
     byHand=!!found?.hand && found.platform!=='unifi';
     kind=wireless && !demo?'controller':found?.hand?'firewall':'switch';
     clearTest();

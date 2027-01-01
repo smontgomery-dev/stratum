@@ -21,7 +21,7 @@ COPY flow_collector.py flow_analysis.py flows.js intake.py decrypted.py decrypte
 COPY device_capture.py device_tests.py device_tests.js ./
 COPY packet_probe.py packet_captures.py packet_captures.js ./
 COPY firewall_access.py firewall_ban.py firewall_config.py firewall_device.py firewall_tunnel.py firewall_web.py firewallsetup.js fortigate_setup.py firewall_setup.py firewall_makes.py add_firewall.js site_vpn.py site_vpn_side.py site_vpn_fortigate.py site_vpn_paloalto.py site_vpn_shells.py site_vpn_watchguard.py site_vpn_meraki.py site_vpn_opnsense.py site_vpn_sophos.py site_vpn.js watchguard_setup.py watchguard_setup.js ./
-COPY unifi_config.py unifi_settings.py unifisetup.js ./
+COPY unifi_config.py unifi_logs.py unifi_settings.py unifisetup.js ./
 COPY synthetic_probe.py synthetics.py synthetics.js ./
 COPY ping_probe.py pings.py pings.js ./
 COPY call_quality.py call_quality.js ./

@@ -5,10 +5,13 @@ over real SSH, the APIs with httpx.MockTransport, and SNMP over real UDP. Nothin
 captured from a device."""
 
 import asyncio
+import base64
 import copy
 import hashlib
 import json
 import re
+import shutil
+import subprocess
 from types import SimpleNamespace
 from typing import ClassVar
 from urllib.parse import parse_qs, parse_qsl
@@ -197,6 +200,10 @@ class Srx(Shell):
             "set security zones security-zone trust interfaces ge-0/0/1.0",
             "set security zones security-zone trust host-inbound-traffic system-services ssh",
             "set security log mode stream",
+            "set security policies from-zone trust to-zone untrust policy out then permit",
+            'set security policies from-zone trust to-zone untrust policy "old one" then permit application-services',
+            'set security policies from-zone trust to-zone untrust policy "old one" then log session-close',
+            "set security policies global policy rest then deny",
         ]
 
     def prompt(self):
@@ -297,6 +304,8 @@ class Router(Shell):
             "filter": ["drop"],
             "action": {},
             "logging": [],
+            "mangle": [],
+            "logged": False,
         }
 
     async def shell(self, process):
@@ -316,7 +325,11 @@ class Router(Shell):
         if command.startswith(":put [:len ["):
             find = command[12:-2]
             count = (
-                len(s["community"])
+                len(s["mangle"])
+                if "mangle" in find
+                else s["filter"].count("drop") * (not s["logged"])
+                if "log=no" in find
+                else len(s["community"])
                 if "community" in find
                 else s["filter"].count("stratum")
                 if "comment" in find
@@ -346,6 +359,12 @@ class Router(Shell):
             s["filter"].insert(0 if "place-before" in command else 99, "stratum")
         elif command.startswith("/ip firewall filter remove"):
             s["filter"] = [r for r in s["filter"] if r != "stratum"]
+        elif command.startswith("/ip firewall mangle add"):
+            assert "action=log" in command  # which only logs and goes on
+            s["mangle"].append(value["log-prefix"])
+        elif command.startswith("/ip firewall filter set [find"):
+            assert command.endswith('] log=yes log-prefix="stratum-drop"')
+            s["logged"] = True
         elif command.startswith("/system logging action add"):
             s["action"][value["name"]] = value["remote"]
         elif command.startswith("/system logging action set"):
@@ -377,9 +396,11 @@ class Forti(Fresh):
             log |= {"mode": "udp", "format": "default", "source-ip": ""}
         self.agent_, self.admins, self.profiles, self.open = None, {}, {}, 0
         self.on_user = self.signs_in
+        self.policies = {1: "utm", 2: "all", 3: "disable"}
+        self.implicit = "disable"
 
     def whole(self):
-        return [self.state(), self.admins, self.profiles]
+        return [self.state(), self.admins, self.profiles, self.policies, self.implicit]
 
     def signs_in(self, body):
         assert [body["auth-pwd"], body["priv-pwd"]] == NEW
@@ -435,6 +456,20 @@ class Forti(Fresh):
             return httpx.Response(200, json={"status": "success", "results": {"access_token": self.token}})  # fmt: skip
         if method != "GET" and any(short.startswith(p) for p in self.refused):
             return httpx.Response(500, json={"status": "error"})
+        if short == "cmdb/firewall/policy":
+            return self.reply([{"policyid": k, "action": "accept", "logtraffic": v} for k, v in self.policies.items()])  # fmt: skip
+        if short == "cmdb/log/setting" and method == "GET":
+            return self.reply({"fwpolicy-implicit-log": self.implicit})
+        if short == "cmdb/log/setting" or short.startswith("cmdb/firewall/policy/"):
+            assert said.endswith("SESSION") or not said  # never with the key it keeps
+            sent = json.loads(body)
+            self.sent.append((method, short, sent))
+            if short == "cmdb/log/setting":
+                self.implicit = sent["fwpolicy-implicit-log"]
+            else:
+                assert list(sent) == ["logtraffic"]
+                self.policies[int(short.split("/")[-1])] = sent["logtraffic"]
+            return httpx.Response(200, json={"status": "success"})
         request.headers["authorization"] = "Bearer " + TOKEN
         return super().__call__(request)
 
@@ -547,12 +582,38 @@ class OpnSense:
         self.installed, self.left = False, 0
         self.users, self.enabled, self.logs = {}, "0", {}
         self.sent, self.agent_, self.fails = [], None, ""
+        self.open = 0
+        self.rules = {
+            "0a6e7a0c-0000-4000-8000-000000000001": {"enabled": "1", "log": "0", "description": "web"},
+            "0a6e7a0c-0000-4000-8000-000000000002": {"enabled": "1", "log": "1", "description": "seen"},
+            "f00d": {"enabled": "1", "log": "0", "legacy": True, "description": "old"},
+        }  # fmt: skip
 
     def whole(self):
-        return copy.deepcopy([self.users, self.enabled, self.logs])
+        return copy.deepcopy([self.users, self.enabled, self.logs, list(self.rules.values())])  # fmt: skip
+
+    TOKEN = "TheTokenOfTheForm12345"
+
+    def page(self, request):
+        """The sign-in page, for an administrator without an API key."""
+        if "logout" in str(request.url.query):
+            self.open -= 1
+        if request.method == "GET":
+            return httpx.Response(200, text=f'<form><input type="hidden" name="Qm9yZXI" value="{self.TOKEN}" autocomplete="new-password" /></form>'.replace("Qm9yZXI", "QmFja2JvbmU"))  # fmt: skip
+        form = dict(parse_qsl(request.content.decode()))
+        assert form["QmFja2JvbmU"] == self.TOKEN and form["login"] == "1"
+        if (form["usernamefld"], form["passwordfld"]) != ADMIN:
+            return httpx.Response(200, text="Wrong username or password")
+        self.open += 1
+        return httpx.Response(302, headers={"location": "/index.php", "set-cookie": "PHPSESSID=abc; path=/"})  # fmt: skip
 
     def __call__(self, request):
-        if request.headers["authorization"] != httpx.BasicAuth(*ADMIN)._auth_header:
+        if not request.url.path.startswith("/api/"):
+            return self.page(request)
+        if self.open:
+            assert request.headers["x-csrftoken"] == self.TOKEN
+            assert "PHPSESSID=abc" in request.headers["cookie"]
+        elif request.headers["authorization"] != httpx.BasicAuth(*ADMIN)._auth_header:
             return httpx.Response(401, json={"status": 401})
         path = request.url.path.removeprefix("/api/")
         if request.method == "GET":
@@ -574,6 +635,8 @@ class OpnSense:
             return {"rows": [{"uuid": k, **v} for k, v in self.users.items()]}
         if path == "netsnmp/general/get":
             return {"general": {"enabled": self.enabled}}
+        if path == "firewall/filter/search_rule":
+            return {"rows": [{"uuid": k, **v} for k, v in self.rules.items()]}
         assert path == "syslog/settings/search_destinations", path
         return {"rows": [{"uuid": k, **v} for k, v in self.logs.items()]}
 
@@ -599,6 +662,18 @@ class OpnSense:
             return {"result": "saved", "uuid": "d1"}
         elif what[0] == "syslog/settings/del_destination":
             del self.logs[what[1]]
+        elif path == "firewall/filter/add_rule":
+            rule = body["rule"]
+            assert (rule["destination_net"], rule["destination_port"]) == ("(self)", "161")  # fmt: skip
+            self.rules["r1"] = rule
+            return {"result": "saved", "uuid": "r1"}
+        elif what[0] == "firewall/filter/del_rule":
+            del self.rules[what[1]]
+        elif what[0] == "firewall/filter/set_rule":
+            assert body == {"rule": {"log": "1"}}
+            self.rules[what[1]]["log"] = "1"
+        elif path == "firewall/filter/apply":
+            return {"status": "OK\n\n"}
         else:
             assert path == "syslog/service/reconfigure", path
             return {"status": "ok"}
@@ -610,6 +685,10 @@ class SophosFw:
 
     def __init__(self):
         self.tables = {"SNMPAgentConfiguration": {"": {"Configuration": "Disable", "Name": "edge", "Description": "", "Location": "Site", "ContactPerson": "Administrator", "ManagerPort": "161"}}}  # fmt: skip
+        self.tables["FirewallRule"] = {}
+        for name, log in (("LAN &amp; out", "Disable"), ("web", "Enable"), ("guests", "Disable")):  # fmt: skip
+            self.tables["FirewallRule"][name] = f"<Name>{name}</Name><Status>Enable</Status><NetworkPolicy><Action>Accept</Action><LogTraffic>{log}</LogTraffic><SourceZones><Zone>LAN</Zone></SourceZones></NetworkPolicy>"  # fmt: skip
+        self.forgets = False  # a release whose API loses a part of a rule
         self.api, self.version, self.refuse = True, "2000.2", ""
         self.agent_, self.sent = None, []
 
@@ -634,6 +713,19 @@ class SophosFw:
         for ask in list(root)[1:]:
             entity = ask[0]
             table = self.tables.setdefault(entity.tag, {})
+            if entity.tag == "FirewallRule":
+                if ask.tag == "Get":
+                    inner += "".join(f'<FirewallRule transactionid="">{x}</FirewallRule>' for x in table.values())  # fmt: skip
+                    continue
+                assert ask.get("operation") == "update"
+                whole = "".join(ET.tostring(x).decode() for x in entity)
+                name = re.search("<Name>(.*?)</Name>", whole)[1]
+                assert name in table
+                if self.forgets and "<LogTraffic>Enable" in whole:
+                    whole = re.sub("<SourceZones>.*</SourceZones>", "", whole)
+                table[name] = whole
+                inner += '<FirewallRule transactionid=""><Status code="200">said</Status></FirewallRule>'  # fmt: skip
+                continue
             if ask.tag == "Get":
                 rows = "".join(f"<{entity.tag}>{''.join(f'<{k}>{v}</{k}>' for k, v in row.items())}</{entity.tag}>" for row in table.values())  # fmt: skip
                 inner += rows or f"<{entity.tag}><Status>No. of records Zero.</Status></{entity.tag}>"  # fmt: skip
@@ -652,8 +744,105 @@ class SophosFw:
         return reply(inner)
 
 
+class Pf:
+    """pfSense: the sign-in, the page that runs PHP, and what the scripts there do."""
+
+    make = "pfsense"
+    TOKEN = "sid:0123456789abcdef,1700000000;ip:0123456789abcdef,1700000000"
+
+    def __init__(self):
+        self.config = {
+            "users": [],
+            "on": False,
+            "rules": [{"descr": "LAN to any"}, {"descr": "seen", "log": True}, {"descr": "off", "disabled": True}],
+            "syslog": {"remoteserver": "192.0.2.77:514"},
+        }  # fmt: skip
+        self.installed, self.left, self.open = False, 0, 0
+        self.built_in, self.address, self.fails = False, BOX, ""
+        self.sent, self.agent_ = [], None
+
+    def whole(self):
+        return copy.deepcopy(self.config)
+
+    def __call__(self, request):
+        path, form = request.url.path, {}
+        if request.method == "POST":
+            body = request.content.decode()
+            if "multipart" in request.headers["content-type"]:
+                form = dict(
+                    re.findall(r'name="(\w+)"\r\n\r\n(.*?)\r\n--', body, re.DOTALL)
+                )
+            else:
+                form = dict(parse_qsl(body, keep_blank_values=True))
+            assert form["__csrf_magic"] == self.TOKEN
+        page = f"<form><input type='hidden' name='__csrf_magic' value=\"{self.TOKEN}\" /></form>"  # fmt: skip
+        if "logout" in form:
+            self.open -= 1
+        elif "login" in form:
+            if (form["usernamefld"], form["passwordfld"]) != ADMIN:
+                return httpx.Response(200, text=page + "Username or Password incorrect")
+            self.open += 1
+            return httpx.Response(302, headers={"location": "/", "set-cookie": "PHPSESSID=abc; path=/"})  # fmt: skip
+        elif form:
+            assert self.open == 1 and path == "/diag_command.php"
+            assert form["submit"] == "EXECPHP"
+            page += f"<pre>{self.php(form['txtPHPCommand'])}</pre>"
+        return httpx.Response(200, text=page)
+
+    def php(self, code):
+        data = json.loads(base64.b64decode(re.search(r"base64_decode\('([\w+/=]+)'\)", code)[1]))  # fmt: skip
+        name = next(k for k in ("READ", "INSTALL", "WRITE", "LOGGING") if code.endswith(getattr(makes.PfSense, k)))  # fmt: skip
+        assert NEW[0] not in code
+        if name == self.fails:
+            return "Fatal error"
+        if name != "READ":
+            self.sent.append(name)
+        found = self.carry_out(name, data)
+        return f"STRATUM[{base64.b64encode(json.dumps(found).encode()).decode()}]"
+
+    def carry_out(self, name, data):
+        c = self.config
+        if name == "READ":
+            assert data["plugin"] == "pfSense-pkg-net-snmp"
+            self.left -= 1
+            self.installed = self.installed or "INSTALL" in self.sent and self.left < 0
+            log = c["syslog"]
+            return {
+                "hostname": "edge-pf",
+                "release": "2.7.2-RELEASE",
+                "model": "Netgate 4200",
+                "serial": "0000",
+                "plugin": self.installed,
+                "built_in": self.built_in,
+                "on": c["on"],
+                "users": [u[0] for u in c["users"]],
+                "link": "lan" if data["address"] == self.address else None,
+                "rule": [r["from"] for r in c["rules"] if "from" in r],
+                "bare": sum(
+                    not {"log", "disabled", "from"} & set(r) for r in c["rules"]
+                ),
+                "logs": log.get("enable", False),
+                "all": log.get("logall", False),
+                "to": [log.get("remoteserver" + n, "") for n in ("", "2", "3")],
+                "busy": not self.installed and self.left >= 0,
+            }
+        if name == "WRITE":
+            c["users"] = [["stratum", *data["new"]]] if data["user"] else []
+            c["on"] = c["on"] if data["agent"] is None else data["agent"]
+            c["rules"] = [{"from": ip} for ip in data["rule"]] + [r for r in c["rules"] if "from" not in r]  # fmt: skip
+            c["syslog"] = {k: v for k, v in (c["syslog"] | data["syslog"]).items() if v}
+            if self.agent_ and c["users"] and c["on"]:
+                assert data["new"] == NEW
+                self.agent_.credentials = snmp_trap.Credentials(NAME, "sha", NEW[0], "aes", NEW[1])  # fmt: skip
+        if name == "LOGGING":
+            for rule in c["rules"]:
+                if "from" not in rule and "disabled" not in rule:
+                    rule["log"] = True
+        return {"ok": True}
+
+
 SHELLS = (Asa, Srx, Gaia, Router)
-APIS = (Forti, PanOs, OpnSense, SophosFw)
+APIS = (Forti, PanOs, OpnSense, SophosFw, Pf)
 PORTS = {**server.PORTS}
 
 
@@ -741,14 +930,18 @@ def apply(monkeypatch, box, works=True, review=None, **task):
 
 WANTED = {
     Asa: {"user", "access", "syslog", "commit"},
-    Srx: {"user", "access", "syslog", "commit"},
+    Srx: {"user", "access", "syslog", "traffic", "commit"},
     Gaia: {"user", "agent", "syslog", "commit"},
-    Router: {"user", "agent", "policy", "syslog"},
-    Forti: {"account", "user", "agent", "access", "syslog"},
+    Router: {"user", "agent", "policy", "syslog", "traffic"},
+    Forti: {"account", "user", "agent", "access", "syslog", "traffic"},
     PanOs: {"user", "access", "syslog", "traffic", "commit"},
-    OpnSense: {"plugin", "user", "agent", "syslog"},
-    SophosFw: {"user", "agent", "policy", "syslog"},
+    OpnSense: {"plugin", "user", "agent", "policy", "syslog", "traffic"},
+    SophosFw: {"user", "agent", "policy", "syslog", "traffic"},
+    Pf: {"plugin", "user", "agent", "policy", "syslog", "traffic"},
 }
+
+
+INSTALLS = (OpnSense, Pf)  # the SNMP plugin, when it is missing
 
 
 @pytest.mark.parametrize("make", WANTED)
@@ -761,7 +954,7 @@ def test_the_review_writes_nothing_and_the_setup_does_what_it_said(monkeypatch, 
     assert whole(box) == before and box.saved is None if isinstance(box, Shell) else not box.sent  # fmt: skip
     done = apply(monkeypatch, box, review=found)
     assert done["status"] == "online", done
-    ready = {"plugin"} if make is OpnSense else set()  # installed meanwhile
+    ready = {"plugin"} if make in INSTALLS else set()  # installed meanwhile
     assert {p for p, s in states(done).items() if s == "done"} == WANTED[make] - ready | {"snmp"}, done  # fmt: skip
     assert "192.0.2.5, UDP 5514" in detail(done, "syslog")
     said = json.dumps([found, done])
@@ -825,12 +1018,166 @@ def test_what_each_firewall_has_afterwards(monkeypatch):
     rule = sophos.tables["LocalServiceACL"]["Stratum SNMP"]
     assert rule["Action"] == "accept"
     assert sophos.tables["SNMPv3User"][NAME]["AuthorizedHosts"] == "192.0.2.5"
+    pf = Pf()
+    apply(monkeypatch, pf)
+    assert pf.config["syslog"] == {"remoteserver": "192.0.2.77:514", "remoteserver2": "192.0.2.5:5514", "enable": True, "logall": True}  # fmt: skip
+    assert pf.config["rules"][0] == {"from": "192.0.2.5"} and pf.open == 0
+
+
+def logging(box):
+    """What the rules of a simulated firewall log."""
+    if isinstance(box, Srx):
+        return [r.split(" policy ")[1] for r in box.state if "then log" in r]
+    if isinstance(box, Router):
+        return [box.state["mangle"], box.state["logged"]]
+    if isinstance(box, Forti):
+        return [*box.policies.values(), box.implicit]
+    if isinstance(box, PanOs):
+        return [r.findtext("log-setting") for r in box.running.findall(".//security/rules/entry")]  # fmt: skip
+    if isinstance(box, OpnSense):
+        return [r["log"] for r in box.rules.values() if r["description"] != "Stratum SNMP"]  # fmt: skip
+    if isinstance(box, SophosFw):
+        return re.findall("<LogTraffic>(.*?)<", "".join(box.tables["FirewallRule"].values()))  # fmt: skip
+    return [r.get("log") for r in box.config["rules"] if "from" not in r]
+
+
+@pytest.mark.parametrize(
+    "make,logs",
+    [
+        (Srx, ['"old one" then log session-close', "out then log session-close", "rest then log session-init"]),
+        (Router, [["stratum-allow"], True]),
+        (Forti, ["all", "all", "all", "enable"]),
+        (PanOs, ["to-siem", NAME]),
+        (OpnSense, ["1", "1", "0"]),
+        (SophosFw, ["Enable"] * 3),
+        (Pf, [True, True, None]),
+    ],
+)  # fmt: skip
+def test_the_rules_log_unless_that_is_not_wanted(monkeypatch, make, logs):
+    box = make()
+    before = logging(box)
+    done = apply(monkeypatch, box, traffic=False)
+    assert states(done)["traffic"] == "skip" and states(done)["snmp"] == "done", done
+    assert logging(box) == before
+    box = make()
+    done = apply(monkeypatch, box)
+    assert states(done)["traffic"] == "done" and logging(box) == logs, done
+
+
+def test_a_rule_that_cannot_log_undoes_nothing(monkeypatch):
+    box = SophosFw()
+    before, box.forgets = list(box.tables["FirewallRule"].values()), True
+    done = apply(monkeypatch, box)
+    assert states(done)["traffic"] == "fail" and states(done)["snmp"] == "done", done
+    assert "LAN & out" in detail(done, "traffic")
+    assert list(box.tables["FirewallRule"].values()) == before
+    for box, how in ((Pf(), "LOGGING"), (OpnSense(), "firewall/filter/set_rule")):
+        box.fails = how
+        done = apply(monkeypatch, box)
+        assert states(done)["traffic"] == "fail" and states(done)["snmp"] == "done"
+
+
+def test_opnsense_with_the_administrator(monkeypatch):
+    box = OpnSense()
+    done = apply(monkeypatch, box, login=True)
+    assert states(done)["snmp"] == "done" and box.open == 0, done
+    assert "1 more" not in detail(done, "traffic")
+    found = go(monkeypatch, box, admin=("netadmin", "wrong"), login=True)
+    assert "refuses this user name" in found["reason"]
+
+
+def test_what_stops_at_a_pfsense(monkeypatch):
+    for how, said in (({"built_in": True}, "built into pfSense"), ({"address": "192.0.2.9"}, "has the address")):  # fmt: skip
+        box = Pf()
+        vars(box).update(how)
+        assert said in go(monkeypatch, box)["reason"]
+    box = Pf()
+    box.config["syslog"] = {"remoteserver" + n: "192.0.2.7" for n in ("", "2", "3")}
+    assert states(go(monkeypatch, box))["syslog"] == "skip"
+    # The package cannot be installed: nothing else was done yet.
+    box = Pf()
+    box.carry_out, real = lambda n, d: {**real(n, d), "plugin": False, "busy": False}, box.carry_out  # fmt: skip
+    review = go(monkeypatch, box)
+    first = go(monkeypatch, box, "apply", approve=setup.digest(review["setup"]))
+    found = go(monkeypatch, box, "finish", job=first["job"], lines=first["setup"], kept=server._kept(first["kept"]))  # fmt: skip
+    assert "could not install" in found["reason"] and "WRITE" not in box.sent
+
+
+STUBS = """<?php
+$GLOBALS['c'] = json_decode(file_get_contents($argv[1]), true);
+function config_get_path($p, $d = null) { $at = $GLOBALS['c']; foreach (explode('/', $p) as $k) { if (!is_array($at) || !array_key_exists($k, $at)) { return $d; } $at = $at[$k]; } return $at; }
+function config_set_path($p, $v) { $at = &$GLOBALS['c']; foreach (explode('/', $p) as $k) { $at = &$at[$k]; } $at = $v; }
+function config_path_enabled($p, $k = 'enable') { $x = config_get_path("$p/$k"); return $x !== null && $x !== false; }
+function write_config($why) { file_put_contents($GLOBALS['argv'][1], json_encode($GLOBALS['c'])); }
+function get_configured_interface_with_descr() { return ['wan' => 'WAN', 'lan' => 'LAN']; }
+function get_interface_ip($if) { return $if == 'lan' ? '192.0.2.1' : '198.51.100.2'; }
+function system_identify_specific_platform() { return ['descr' => 'Netgate 4200']; }
+function system_get_serial() { return '0000'; }
+function is_pkg_installed($x) { return true; }
+function is_process_running($x) { return false; }
+function make_config_revision_entry() { return ['time' => 1, 'username' => 'x']; }
+function filter_configure() {}
+function system_syslogd_start() {}
+"""  # fmt: skip
+
+
+@pytest.mark.skipif(not shutil.which("php"), reason="needs php")
+def test_the_scripts_for_pfsense_in_php(tmp_path):
+    """The scripts themselves, with the functions of pfSense that they call replaced."""
+    kept = tmp_path / "config.json"
+    rows = [
+        {"descr": "LAN"},
+        {"descr": "off", "disabled": ""},
+        {"descr": "seen", "log": ""},
+    ]
+    manager = {"username": "manager", "description": "manager", "rorwuser": "rwuser"}
+    config = {
+        "system": {"hostname": "edge-pf"},
+        "filter": {"rule": rows},
+        "syslog": {"remoteserver": "192.0.2.77"},
+        "installedpackages": {"netsnmpusers": {"config": [manager]}},
+    }
+    kept.write_text(json.dumps(config))
+
+    def php(which, **data):
+        make = makes.PfSense
+        script = getattr(make, which).replace("  require_once('/usr/local/pkg/net-snmp.inc');\n", "")  # fmt: skip
+        start = make.START.replace("  require_once('/usr/local/pkg/net-snmp.inc');\n  netsnmp_resync();\n", "")  # fmt: skip
+        code = start.replace("%s", base64.b64encode(json.dumps(data).encode()).decode())
+        file = tmp_path / "script.php"
+        file.write_text(STUBS + code + script)
+        said = subprocess.run(["php", "-d", "display_errors=1", "-d", "error_reporting=-1", file, kept], capture_output=True, text=True, check=True).stdout  # fmt: skip
+        found = re.fullmatch(r"(?s).*STRATUM\[([\w+/=]+)\]", said)
+        assert found and "Warning" not in said and "Deprecated" not in said, said
+        return json.loads(base64.b64decode(found[1]))
+
+    found = php("READ", address=BOX, plugin="pfSense-pkg-net-snmp")
+    assert (found["link"], found["bare"], found["rule"], found["users"]) == ("lan", 1, [], ["manager"])  # fmt: skip
+    assert found["to"] == ["192.0.2.77", "", ""] and not found["on"]
+    assert not found["logs"] and not found["all"]
+    write = {"name": NAME, "address": BOX, "link": "lan", "new": ["a'; exit; //", NEW[1]]}  # fmt: skip
+    php("WRITE", **write, user=True, agent=True, rule=["192.0.2.5", "192.0.2.6"], syslog={"remoteserver2": "192.0.2.5:5514", "enable": True, "logall": True, "other": 1})  # fmt: skip
+    php("LOGGING")
+    now = json.loads(kept.read_text())
+    users = now["installedpackages"]["netsnmpusers"]["config"]
+    assert users[0]["rorwuser"] == "rouser" and users[1]["password"] == "a'; exit; //"
+    rules = now["filter"]["rule"]
+    assert [r["source"]["address"] for r in rules[:2]] == ["192.0.2.5", "192.0.2.6"]
+    assert [("log" in r) for r in rules] == [False, False, True, False, True]
+    assert rules[0]["tracker"] != rules[1]["tracker"]
+    assert now["syslog"] == {"remoteserver": "192.0.2.77", "remoteserver2": "192.0.2.5:5514", "enable": True, "logall": True}  # fmt: skip
+    found = php("READ", address=BOX, plugin="pfSense-pkg-net-snmp")
+    assert found["rule"] == ["192.0.2.5", "192.0.2.6"] and found["on"] and found["logs"] and found["all"]  # fmt: skip
+    php("WRITE", **write, user=False, agent=False, rule=[], syslog={"remoteserver2": "", "enable": False, "logall": False})  # fmt: skip
+    found = php("READ", address=BOX, plugin="pfSense-pkg-net-snmp")
+    assert not found["rule"] and not found["on"] and not found["logs"] and not found["all"]  # fmt: skip
+    assert found["users"] == ["manager"] and found["to"] == ["192.0.2.77", "", ""]
 
 
 @pytest.mark.parametrize("make", [m for m in WANTED if m not in (PanOs, Srx)])
 def test_without_an_snmp_answer_everything_goes_back(monkeypatch, make):
     box = make()
-    if make is OpnSense:
+    if make in INSTALLS:
         box.installed = True
     before = whole(box)
     found = apply(monkeypatch, box, works=False)
@@ -878,13 +1225,15 @@ def test_an_older_release_gets_sha1(monkeypatch, make):
         (PanOs, {"refused": {"commit"}}, "Commit"),
         (PanOs, {"outcome": "FAIL"}, "refused the commit"),
         (OpnSense, {"installed": True, "fails": "syslog/settings/add"}, "Logging"),
+        (OpnSense, {"installed": True, "fails": "firewall/filter/add"}, "Rules"),
+        (Pf, {"fails": "WRITE"}, "administrator"),
         (SophosFw, {"refuse": "SyslogServers"}, "syslog"),
         (SophosFw, {"refuse": "SNMPv3User"}, "SNMP user"),
     ],
 )
 def test_a_step_that_is_refused_leaves_nothing_behind(monkeypatch, make, how, said):
     box = make()
-    if make is OpnSense:
+    if make in INSTALLS:
         box.installed = True
     before, review = whole(box), go(monkeypatch, box)
     vars(box).update(how)
@@ -1060,7 +1409,7 @@ def test_a_firewall_is_added_with_what_was_made(site, make):
     r = client.post("/firewall-setup", json={**ask, "name": "edge", "approve": found["approve"]})  # fmt: skip
     assert r.is_success, r.text
     made = r.json()
-    assert bool(made.get("pending")) == (make in (Srx, PanOs, OpnSense))
+    assert bool(made.get("pending")) == (make in (Srx, PanOs, OpnSense, Pf))
     if made.get("pending"):
         ticket = made["ticket"]
         assert "id" not in made and all(x not in ticket for x in NEW)
@@ -1071,7 +1420,7 @@ def test_a_firewall_is_added_with_what_was_made(site, make):
     assert states(made)["snmp"] == "done" and not {"kept", "ticket", "job"} & set(made)
     platform, username, password = stored(made["id"])
     assert platform == make.make
-    auth = ";auth=sha" if make is OpnSense else ""
+    auth = ";auth=sha" if make in INSTALLS else ""
     token = [Forti.token] if make is Forti else []
     assert (username, password) == ("stratum" + auth, "\n".join([*NEW, *token]))
     for secret in (*ADMIN, *NEW, Forti.token):

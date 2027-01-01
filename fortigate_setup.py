@@ -414,6 +414,10 @@ async def run(address, account, task, transport=None, opener=None):
         import flare_paloalto
 
         return await flare_paloalto.run(address, account, task, transport)
+    if task["op"].startswith("unifilogs-"):
+        import unifi_logs
+
+        return await unifi_logs.run(address, account, task, transport)
     if task["op"].startswith("unifi-"):
         import flare_unifi
 

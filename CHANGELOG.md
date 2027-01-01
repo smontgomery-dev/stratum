@@ -2,6 +2,20 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.1 · 2027-01-01 · `a7a5d5a065e7`
+
+### Features and improvements
+
+- Adding a firewall also turns on logging in its rules, so allowed traffic shows under Firewall logs: FortiGate, Palo Alto, WatchGuard, Sophos, Juniper SRX, MikroTik, OPNsense and pfSense. What the rules allow does not change, and a tick in the review leaves them alone.
+- pfSense is set up completely from its administrator sign-in: the SNMP package, the SNMP user, the rule for it, logs and the entry in Stratum.
+- OPNsense takes an administrator sign-in, not only an API key, and gets its firewall rule for SNMP from Stratum.
+- A UniFi console at a site sends its logs to the Stratum Relay as soon as it is added.
+- When device changes are turned off, a platform administrator can turn them on right in Add a firewall.
+
+### Bug fixes
+
+- When a WatchGuard Firebox refuses the syslog command, Stratum asks the Firebox itself how it wants it and uses that. It also picks a free syslog server by itself and tries other ports than 514.
+
 ## 2026.12.31.3 · 2026-12-31 · `5a9a7148a219`
 
 ### Features and improvements

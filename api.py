@@ -176,6 +176,7 @@ import timeline
 import traffic_forecast
 import unifi_actions
 import unifi_hosted
+import unifi_logs
 import unifi_settings
 import updates
 import virtual
@@ -2970,6 +2971,14 @@ async def fortigate_start(
 
     return await fortigate_setup.start(
         user, token(security.cookie(request, "session")), data, request, add
+    )
+
+
+@app.post("/devices/{uid}/unifi-logs")
+async def unifi_logs_start(uid: str, user: ScopedUser, request: Request):
+    """Make a UniFi console at the site send its logs to the site's Stratum Relay."""
+    return await unifi_logs.start(
+        user, token(security.cookie(request, "session")), uid, request
     )
 
 

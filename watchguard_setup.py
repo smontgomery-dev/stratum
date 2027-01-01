@@ -7,11 +7,14 @@ Fireware command line (SSH, port 4118):
 
 - sets the SNMPv3 user "stratum" with passwords made here. A Firebox has one SNMP sign-in,
 - adds the policy "Stratum-SNMP": SNMP to the Firebox from the site's Stratum Relays only,
-- sends the logs to the site's Stratum Relay, in a syslog server number that is free. When
-  the Firebox refuses that, the rest goes on and the page says what to add by hand,
+- sends the logs to the site's Stratum Relay, in a syslog server number that is free,
 - last, makes a Device Administrator of its own, "stratum", with a password made here, and
   signs in with it. When that name is taken it is "stratum-2" and so on: an account that is
   there is never changed. A real Firebox refuses that anyway.
+
+After that, as the new account, and without a reason to undo the rest: when the Firebox
+refused every known syslog command, its own help ("?") says how it wants it, and only words
+known here are taken from that. Then "Send a log message" is turned on in the policies.
 
 When a step fails, or SNMP does not answer afterwards, the policy, the syslog server and the
 account are taken back. The former SNMP sign-in cannot be read, so it cannot be put back;
@@ -25,8 +28,9 @@ Commands, from WatchGuard's Fireware CLI Reference v2026.3/v12.12.2 (read 2026-1
 configure; policy; apply; exit; show sysinfo, device-mgmt-user, snmp, rule, log-setting
 syslog-server; device-mgmt-user <name> Firebox-DB password <p> role <role>; snmp version v3
 <user> sha1 <p> des <p>; rule <name>, policy-type SNMP from host-ip <ip> to alias Firebox;
-firewall allowed; from host-ip <ip>; no rule <name>; log-setting syslog-server <1-3> enable <ip>, and default. An error starts
-with "%". The reference has SHA-1 and DES as the strongest SNMP protocols, and no syslog
+firewall allowed; from host-ip <ip>; no rule <name>; show rule <name>; log-setting
+syslog-server <1-3> enable <ip>, and default; logging log-message and log-message-reports
+enable, in a rule; <command> ?. An error starts with "%". The reference has SHA-1 and DES as the strongest SNMP protocols, and no syslog
 port. It does not show what the show commands print, so those are only searched for names
 and addresses, and what counts is tried instead: a sign-in, an SNMP answer.
 First tried on an M470 with Fireware 12.12.6 (2026-12-31): the sign-in, the show commands, a
@@ -72,6 +76,10 @@ FORWARD, BACK = 54, 20
 TRYING = 20
 WAITS = (1, 3, 5)
 ANSWER = 15  # of one command
+QUIET = 0.8  # without more output, the help is over
+LATE = 20  # for logging in the policies, after everything else works
+# A line of the help: "  enable   Enable the syslog server", "  <cr>  Carriage return".
+OPTION = re.compile(r"^\s*(<[^>\n]{1,40}>|[\w.:/()|-]{1,40})(?:\s+(\S[^\n]*))?$")
 HOLD = 130  # no poll while the SNMP passwords change
 MOST = 262144
 
@@ -83,6 +91,11 @@ PROMPT = re.compile(
 DISCLAIMER = re.compile(r"(?i)disclaimer[^\n]*\(yes or no\)\?\s*$")
 MORE = re.compile(r"(?i)-+ ?\(?more\)? ?-+[^\n]*$")
 SIGN_IN = r"^[A-Za-z0-9_.@\\-]{1,64}$"
+# What the help says where an address or a port goes, and the words Stratum takes from it.
+ADDRESSES = re.compile(r"(?i)a\.b\.c\.d|x\.x\.x\.x|\bip\b|addr|host")
+PORTS = re.compile(r"(?i)\bport\b|\b[01]-65535")
+KNOWN = ("enable", "syslog", "server", "host", "ip", "address", "udp", "port")
+POLICY = re.compile(r"[\w.()/&+,-][\w .()/&+,-]{0,62}")
 ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 
 
@@ -193,6 +206,29 @@ class Shell:
             said = said.replace(secret, "***")
         said = "".join(x for x in said if x.isprintable())[:120].strip()
         return f": {said}" if said else ""
+
+    async def options(self, words):
+        """What the command line offers after these words: [(word, description)]. Its help is
+        asked for with "?", which some releases answer at once and others after Enter."""
+        self.proc.stdin.write(" ".join(words) + " ?\n")
+        heard = ""
+        with contextlib.suppress(TimeoutError):
+            while len(heard) < MOST:
+                # One or two prompts come back. It is done when nothing more does.
+                async with asyncio.timeout(QUIET if "\n" in heard else ANSWER):
+                    block = await self.proc.stdout.read(65536)
+                if not block:
+                    raise Problem("The Firebox closed the session.")
+                heard += ESCAPES.sub("", block).replace("\r", "")
+                if MORE.search(heard):
+                    heard = MORE.sub("", heard)
+                    self.proc.stdin.write(" ")
+        out = []
+        for row in heard.split("\n")[1:]:
+            found = OPTION.match(row)
+            if found and not row.startswith(self.name or "\0"):
+                out.append((found[1], (found[2] or "").strip()))
+        return out
 
     async def configure(self):
         with contextlib.suppress(Refused):
@@ -367,6 +403,9 @@ class Box:
             text = f"Add the policy {RULE}: SNMP to the Firebox from {relays} only."
         self.lines.append(line("policy", "change", text))
         self.syslog(await sh.run("show log-setting syslog-server"))
+        if self.task.get("syslog") and self.task.get("slot") != 0:
+            self.todo["traffic"] = True
+            self.lines.append(line("traffic", "change", "Turn on Send a log message in the policies, so allowed connections show too. What they allow or deny does not change."))  # fmt: skip
 
     def syslog(self, shown):
         aim, slot = self.task.get("syslog"), self.task.get("slot")
@@ -376,15 +415,11 @@ class Box:
 
         if not aim:
             return say("skip", "This site has no Stratum Relay that can receive logs.")
-        if aim["port"] != SYSLOG:
-            return say(
-                "skip",
-                f"The Stratum Relay takes logs on port {aim['port']}, and the Firebox's "
-                f"command line can only send to {SYSLOG}. Set the relay to {SYSLOG} and check "
-                "again, or add the syslog server in Fireware Web UI.",
-            )
         used = list(dict.fromkeys(x for x in ADDRESS.findall(shown) if x != "0.0.0.0"))
-        where = f"{aim['address']}, UDP {SYSLOG}"
+        where = f"{aim['address']}, UDP {aim['port']}"
+        taken = numbers(shown, used)
+        if slot is None and used and taken:
+            slot = next((n for n in (1, 2, 3) if n not in taken), None)
         if aim["address"] in used:
             return say("ready", f"Logs already go to the Stratum Relay at {where}.")
         if used and slot is None:
@@ -396,13 +431,14 @@ class Box:
             )
         if slot == 0:
             return say("skip", "You chose not to send logs to Stratum.")
-        self.todo["syslog"] = (slot or 1, not used)
+        free = not used or bool(taken) and slot not in taken
+        self.todo["syslog"] = (slot or 1, free)
         return say(
             "change",
             f"Send logs to the Stratum Relay at {where}, as syslog server {slot or 1}."
             + (
                 f" What syslog server {slot} holds now is replaced and cannot be put back."
-                if used
+                if not free
                 else ""
             ),
         )
@@ -457,24 +493,128 @@ class Box:
         self.undo.append(f"syslog {slot}")
         await sh.configure()
         refusals: list = []
-        # The reference describes this command in more than one way.
-        for form in (f"enable {aim}", f"syslog enable {aim}", f"syslog {aim} enable"):
-            try:
-                await sh.run(f"log-setting syslog-server {slot} {form}", "the syslog server")  # fmt: skip
+        port = self.task["syslog"]["port"]
+        # The reference describes this command in more than one way, and none with a port.
+        forms = (
+            (f"enable {aim}", f"syslog enable {aim}", f"syslog {aim} enable")
+            if port == SYSLOG
+            else (f"enable {aim} {port}", f"enable {aim} port {port}")
+        )
+        head = f"log-setting syslog-server {slot}"
+        for form in forms:
+            if await self._sends(sh, f"{head} {form}", refusals):
                 break
-            except Refused as exc:
-                refusals.append(str(exc))
         else:
-            self.undo.pop()
             self.no_logs = refusals[0]
+            self.undo.remove(f"syslog {slot}")
         await sh.main()
-        if not self.no_logs and aim not in await sh.run("show log-setting syslog-server"):  # fmt: skip
-            self.no_logs = "The Firebox took the syslog server but does not list it."
-        if self.no_logs:
-            self.no_logs += (
-                " Add it in Fireware Web UI under System, Logging, Syslog Server: "
-                f"{aim}, port {SYSLOG}."
-            )
+
+    async def find_syslog(self, sh):
+        """Every known form was refused: ask the Firebox itself, word by word. This comes
+        after everything else, in a session of its own, so it can cost nothing."""
+        await sh.configure()
+        head = ["log-setting", "syslog-server", str(self.todo["syslog"][0])]
+        command = await self._ask_for_it(sh, head)
+        refusals: list = []
+        if command and await self._sends(sh, command, refusals):
+            self.no_logs = ""
+        elif refusals:
+            self.no_logs += " " + refusals[0]
+
+    async def _sends(self, sh, command, refusals):
+        """Whether the Firebox took the command and lists the server afterwards."""
+        aim = self.task["syslog"]
+        try:
+            await sh.run(command, "the syslog server")
+        except Refused as exc:
+            refusals.append(str(exc))
+            return False
+        shown = await sh.run("show log-setting syslog-server")
+        if aim["address"] in shown and (aim["port"] == SYSLOG or has(shown, str(aim["port"]))):  # fmt: skip
+            return True
+        refusals.append("The Firebox took the syslog server but does not list it.")
+        return False
+
+    async def _ask_for_it(self, sh, words):
+        """The command as the help of this Firebox builds it, or None. Only words that are
+        known here are ever taken from the help."""
+        aim = self.task["syslog"]
+        address = port = False
+        for _ in range(7):
+            offers = await sh.options(words)
+            names = {x.lower() for x, _ in offers}
+            if address and "<cr>" in names and (port or aim["port"] == SYSLOG):
+                return " ".join(words)
+            word = None
+            for x, text in offers:
+                if x.isalpha() and not x.isupper():
+                    continue  # a word of the command, not a place for a value
+                if address and not port and PORTS.search(x + " " + text):
+                    word, port = str(aim["port"]), True
+                elif not address and ADDRESSES.search(x):
+                    word, address = aim["address"], True
+                if word:
+                    break
+            word = word or next((x for x in KNOWN if x in names and x not in words[2:]), None)  # fmt: skip
+            if not word:
+                if offers:
+                    said = ", ".join(x for x, _ in offers[:6])
+                    self.no_logs += f' After "{" ".join(words[2:])}" it offers: {said[:120]}.'  # fmt: skip
+                return None
+            words = [*words, word]
+        return None
+
+    # ---- the logs of the policies
+
+    async def policies(self, sh):
+        """The names of the policies that can be opened. How the list looks is not in the
+        reference, so each name that it may hold is looked up first: opening one that does
+        not exist would make it."""
+        names, tried = [], set()
+        for row in (await sh.run("show rule")).split("\n"):
+            parts = [x.strip(" *|") for x in re.split(r"\s{2,}|\t|\|", row.strip())]
+            for x in [*parts[:3], row.split()[0] if row.split() else ""]:
+                if x in tried or x in (RULE, "") or not POLICY.fullmatch(x):
+                    continue
+                tried.add(x)
+                try:
+                    shown = await sh.run(f"show rule {quoted(x)}")
+                except Refused:
+                    continue
+                if has(shown, x) and len(shown.strip().split("\n")) > 1:
+                    names.append(x)
+                    break
+        return names
+
+    async def traffic(self, sh):
+        """Turn on "Send a log message" in the policies. Returns a line."""
+        names = await self.policies(sh)
+        left, done = [], 0
+        await sh.configure()
+        await sh.run("policy", "the policies")
+        above = sh.mode
+        for name in names:
+            took = False
+            await sh.run(f"rule {quoted(name)}", "a policy")
+            # The second is for packet filters only, the first for every policy.
+            for kind in ("log-message", "log-message-reports"):
+                with contextlib.suppress(Refused):
+                    await sh.run(f"logging {kind} enable", "a policy")
+                    took = True
+            try:
+                await sh.run("apply", "a policy")
+            except Refused:
+                took = False
+            if sh.mode != above:
+                await sh.run("exit")
+            done += took
+            left += [] if took else [name]
+        await sh.main()
+        if not done:
+            return line("traffic", "fail", "The Firebox did not take the logging of its policies. Turn on Send a log message under Logging there.")  # fmt: skip
+        if left:
+            return line("traffic", "fail", f"{done} policies log now. Not: {', '.join(left)[:200]}. Turn on Send a log message under Logging there.")  # fmt: skip
+        return line("traffic", "done", f"{done} {'policy logs' if done == 1 else 'policies log'} the traffic.")  # fmt: skip
 
     async def _disable(self, sh):
         """The command line can disable an account but not delete it."""
@@ -520,6 +660,22 @@ class Box:
         return why
 
 
+def quoted(name):
+    return f'"{name}"' if re.search(r"[^\w.-]", name) else name
+
+
+def numbers(shown, used):
+    """The syslog server numbers in use, or an empty set when the list does not say."""
+    taken = {}
+    for row in shown.split("\n"):
+        number = re.match(r"(?i)\s*(?:syslog[- ]?server|server|no\.?|#)?\s*[#:]?\s*([123])\b(?!\.)", row)  # fmt: skip
+        for ip in ADDRESS.findall(row):
+            if ip in used and number:
+                taken[ip] = int(number[1])
+    numbers_ = set(taken.values())
+    return numbers_ if len(taken) == len(used) == len(numbers_) else set()
+
+
 async def answers(address, passwords, opener, waits=None):
     """(whether SNMP signs in, why not)."""
     why = "The Firebox gives no SNMP answer."
@@ -536,6 +692,41 @@ async def answers(address, passwords, opener, waits=None):
     except TimeoutError:
         pass
     return False, why
+
+
+async def _late(box, done):
+    """What may fail without a reason to undo the rest: a syslog command that this Firebox
+    wants in another way, and the logs of the policies. As Stratum's own account."""
+    new = box.task["new"]["account"]
+    wanted = box.task.get("traffic") is not False
+    logs = None
+    try:
+        async with asyncio.timeout(LATE):
+            if box.no_logs:
+                with contextlib.suppress(Problem):
+                    async with box.open(box.name, new) as sh:
+                        await box.find_syslog(sh)
+            if box.todo.get("traffic") and wanted and not box.no_logs:
+                async with box.open(box.name, new) as sh:
+                    logs = await box.traffic(sh)
+    except Exception:  # noqa: BLE001 - everything else is set up and stays
+        logs = None
+    aim = box.task.get("syslog") or {}
+    for i, x in enumerate(done):
+        if x["part"] == "syslog" and box.no_logs:
+            add = f" Add it in Fireware Web UI under System, Logging, Syslog Server: {aim['address']}, port {aim['port']}."  # fmt: skip
+            if aim["port"] != SYSLOG:
+                add += f" Or set the Stratum Relay to port {SYSLOG}, which every Firebox can send to."  # fmt: skip
+            done[i] = line("syslog", "fail", box.no_logs[: 500 - len(add)] + add)
+        elif x["part"] == "traffic":
+            done[i] = (
+                line("traffic", "skip", "Left as it is, as you chose.")
+                if not wanted
+                else line("traffic", "skip", "Without a syslog server the policies were left as they are.")
+                if box.no_logs
+                else logs
+                or line("traffic", "fail", "The Firebox stopped answering before every policy was done. Turn on Send a log message under Logging in the others.")
+            )  # fmt: skip
 
 
 async def _apply(box, opener):
@@ -562,10 +753,9 @@ async def _apply(box, opener):
             except Login:
                 raise Problem(f"The Firebox does not let the new account {box.name} in.") from None  # fmt: skip
             done = [{**x, "state": "done"} if x["state"] == "change" else x for x in box.lines]  # fmt: skip
-            if box.no_logs:
-                done = [line("syslog", "fail", box.no_logs) if x["part"] == "syslog" else x for x in done]  # fmt: skip
-            done.append(line("snmp", "done", "SNMP answers with the new user.") if good else line("snmp", "fail", why))  # fmt: skip
-            return done
+        await _late(box, done)
+        done.append(line("snmp", "done", "SNMP answers with the new user.") if good else line("snmp", "fail", why))  # fmt: skip
+        return done
     except Problem as exc:
         problem = str(exc)
         if not box.undo and not box.lost:
@@ -735,6 +925,7 @@ class Start(Ask):
     pin: str = Field(pattern=r"^[0-9a-f]{64}$")
     approve: str = Field(pattern=r"^[0-9a-f]{64}$")
     partial: bool = False
+    traffic: bool = True  # turn on the logs of the policies
 
 
 class Change(BaseModel):
@@ -856,7 +1047,12 @@ async def start(user, session_, data: Start, request, add):
     """Set the Firebox up and add it. add(username, password) puts it in the inventory."""
     task = await asyncio.to_thread(_task, user, data, "apply")
     new = _made()
-    task |= {"approve": data.approve, "partial": data.partial, "new": new}
+    task |= {
+        "approve": data.approve,
+        "partial": data.partial,
+        "new": new,
+        "traffic": data.traffic,
+    }
     sign_in = (data.username, data.password.get_secret_value())
     found = await _ask(user, session_, data, request, task, sign_in)
     lines = found.get("setup")
