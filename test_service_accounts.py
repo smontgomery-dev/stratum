@@ -329,6 +329,7 @@ def page(client):
 
 
 def later(seconds):
+    own.STARTED = 0  # long ago
     sql("UPDATE service_accounts SET next_at=next_at-:s WHERE next_at<:n", s=seconds, n=own.NEVER)  # fmt: skip
 
 
@@ -719,3 +720,153 @@ def test_words_hold_no_secret_and_every_code_has_some():
         set(rotation.MESSAGES) | set(rotation.SERVICE_MESSAGES)
     )
     assert not re.search(r"—", json.dumps(rotation.SERVICE_MESSAGES))
+
+
+# ---------------------------------------------------------------- what must not go wrong
+
+
+def test_the_schedule_waits_after_a_start(client, monkeypatch):
+    """An upgrade that is taken back restores the passwords from before it."""
+    login(client)
+    switches = devices(client, 2)
+    first, second = switches
+    ask(client, [first])
+    drive(switches)
+    was = stored(first)
+    later(15 * 86400)
+    sql("UPDATE service_accounts SET asked=NULL")
+    monkeypatch.setattr(own, "STARTED", db.now())
+    own.work()
+    drive(switches)
+    assert stored(first) == was and len(sql("SELECT 1 FROM credential_rotations")) == 1
+    # What a person asks for now is done now.
+    ask(client, [second])
+    drive(switches)
+    assert page(client)[second]["managed"] and stored(first) == was
+    # A rotation that was open when the server stopped waits as well.
+    monkeypatch.setattr(own, "STARTED", 0)
+    own.work()
+    sql("UPDATE credential_rotations SET created=created-60")
+    rotation.work()
+    assert sql("SELECT 1 FROM port_jobs WHERE state='queued'")
+    monkeypatch.setattr(own, "STARTED", db.now())
+    drive(switches)
+    assert stored(first) == was
+    monkeypatch.setattr(own, "STARTED", db.now() - own.QUIET)
+    sql("UPDATE port_jobs SET requested=requested-:s WHERE state='queued'", s=own.QUIET)
+    drive(switches)
+    assert stored(first) != was
+
+
+def test_an_open_change_is_settled_right_after_a_start(client, monkeypatch):
+    login(client)
+    switches = devices(client, 1)
+    (uid,) = switches
+    ask(client, switches)
+    switches[uid].odd = {"dies": True}
+    drive(switches)
+    switches[uid].down = False
+    monkeypatch.setattr(own, "STARTED", db.now() + 1)
+    sql("UPDATE credential_items SET retry=0")
+    rotation.work()
+    drive(switches)
+    assert page(client)[uid]["managed"]
+
+
+def test_a_device_is_handed_out_once(client):
+    login(client)
+    switches = devices(client, 1)
+    (uid,) = switches
+    ask(client, switches)
+    drive(switches)
+    later(15 * 86400)
+    t = db.now()
+    with db.engine.begin() as c:
+        assert own._claim(c, uid, t, t + 600)
+        assert not own._claim(c, uid, t, t + 600)
+    with db.engine.begin() as c:
+        assert own.begin(c) == []
+    assert len(sql("SELECT 1 FROM credential_rotations")) == 1
+
+
+def test_one_firebox_does_not_hold_up_the_next(monkeypatch):
+    seen = []
+
+    async def firewall(uid):
+        seen.append(uid)
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(own, "work", lambda: ["a", "b"])
+    monkeypatch.setattr(own, "firewall", firewall)
+    asyncio.run(own.turn())
+    assert seen == ["a", "b"]
+
+
+def test_a_firebox_that_was_moved_is_recorded(added, monkeypatch):  # noqa: F811
+    from fastapi import HTTPException
+
+    client, _, uid = added
+    was = kept(uid)
+
+    def moved(*_):
+        raise HTTPException(409, "The device was changed. Test it again.")
+
+    monkeypatch.setattr(watchguard_setup.connection_checks, "schedule_own", moved)
+    sql("UPDATE devices SET until_at=0")
+    asyncio.run(own.firewall(uid))
+    assert kept(uid) == was  # nothing was sent, so nothing is open
+    assert row(uid)["tries"] == 1 and "was changed" in page(client)[uid]["problem"]
+    # Only what is open is settled after a start; a new change waits.
+    sql("""UPDATE devices SET latest='{"status":"online"}'""")
+    later(3600)
+    sql("UPDATE service_accounts SET asked=NULL")
+    monkeypatch.setattr(own, "STARTED", db.now())
+    assert own.work() == []
+    sql("UPDATE firewall_accounts SET pending='x'")
+    assert own.work() == [uid] and own.work() == []
+
+
+def test_a_new_account_refused_for_a_moment_is_not_lost(client, monkeypatch):
+    login(client)
+    switches = devices(client, 1)
+    (uid,) = switches
+    device = switches[uid]
+    ask(client, switches)
+    drive(switches)
+    was = stored(uid)
+    later(15 * 86400)
+    own.work()
+    # It takes too long, after the earlier account was removed.
+    real = drivers._account_keep
+
+    async def keep(*args):
+        await real(*args)
+        raise TimeoutError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(drivers, "_account_keep", keep)
+        drive(switches)
+    assert was[0] not in device.accounts and stored(uid) == was
+    (mine,) = set(device.accounts) - {"admin"}
+    secret = device.accounts[mine]
+    device.accounts[mine] = "for a moment"
+    for _ in range(len(rotation.CHECKS) + 1):
+        sql("UPDATE credential_items SET retry=0")
+        drive(switches)
+    # Given up for now, and an administrator can see both.
+    (item,) = [i for r in client.get("/credentials").json()["rotations"] for i in r["items"] if i["state"] == "locked"]  # fmt: skip
+    assert item["can_show"]
+    rid = sql("SELECT rotation FROM credential_items WHERE state='locked'")[0]["rotation"]  # fmt: skip
+    shown = client.post(f"/credentials/{rid}/show", json={"item": item["id"]}).json()
+    assert [p["password"] for p in shown["passwords"]] == [secret, was[1]]
+    # The next try starts with that account, and does not make another.
+    later(3600)
+    own.work()
+    drive(switches)
+    assert stored(uid) == was and page(client)[uid]["problem"]
+    device.accounts[mine] = secret
+    later(86400)
+    own.work()
+    drive(switches)
+    assert stored(uid) == [mine, secret] and not page(client)[uid]["problem"]
+    assert not sql("SELECT 1 FROM credential_items WHERE secret IS NOT NULL")

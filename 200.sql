@@ -3,12 +3,13 @@
 -- made and on a Firebox, where firewall_accounts holds it. next_at: when the next password
 -- is due. problem: why the last try did not work, in words. warned: since when people were
 -- told. former: an account of ours that is no longer signed in with and still has to be
--- removed from the device. No secret is kept here.
+-- removed from the device. asked: when a person asked for the next change. No secret is kept here.
 CREATE TABLE service_accounts (
  device TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
  name TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL,
  created BIGINT NOT NULL, changed BIGINT, next_at BIGINT NOT NULL,
- tries INTEGER NOT NULL DEFAULT 0, problem TEXT, warned BIGINT, former TEXT
+ tries INTEGER NOT NULL DEFAULT 0, problem TEXT, warned BIGINT, former TEXT,
+ asked BIGINT
 );
 CREATE INDEX service_accounts_due ON service_accounts(next_at);
 -- How often an organization wants new passwords, in days. 0: never. No row: 15.

@@ -48,6 +48,10 @@ DAY = 86400
 EVERY = 15  # days, when the organization chose nothing else
 CHOICES = (7, 15, 30, 60, 90)
 TICK = 20
+# An upgrade that fails its health checks goes back to the backup made just before it. A
+# password changed in between would be lost, so the schedule waits this long after a start.
+QUIET = 30 * 60
+STARTED = 0  # when this process started
 NEVER = 32503680000  # the year 3000: until somebody asks
 RETRY = (3600, 6 * 3600, DAY)
 WARN = 2  # failures in a row before people are told
@@ -88,7 +92,7 @@ class Rule(BaseModel):
 
 ROWS = """SELECT d.id,d.name,d.site,d.tenant,d.platform,d.parent,d.secret,d.until_at,
  d.latest,d.offline_at,s.device AS kept,s.name AS account,s.actor,s.changed,s.next_at,
- s.tries,s.problem,s.warned,f.device AS firebox
+ s.tries,s.problem,s.warned,s.asked,f.device AS firebox,f.pending AS open
  FROM devices d LEFT JOIN service_accounts s ON s.device=d.id
  LEFT JOIN firewall_accounts f ON f.device=d.id"""
 
@@ -160,8 +164,8 @@ def want(c, user, uid):
     t = now()
     run(
         c,
-        """INSERT INTO service_accounts(device,actor,created,next_at)
-        SELECT :d,:a,:t,:t WHERE NOT EXISTS
+        """INSERT INTO service_accounts(device,actor,created,next_at,asked)
+        SELECT :d,:a,:t,:t,:t WHERE NOT EXISTS
         (SELECT 1 FROM service_accounts WHERE device=:d)""",
         d=uid,
         a=user["name"],
@@ -194,7 +198,7 @@ def _good(c, uid, tenant, name, t, problem=None):
     run(
         c,
         """UPDATE service_accounts SET name=:n,changed=:t,next_at=:x,tries=0,
-        problem=:p,warned=NULL,former=NULL WHERE device=:d""",
+        problem=:p,warned=NULL,former=NULL,asked=NULL WHERE device=:d""",
         n=name,
         t=t,
         x=_next(c, tenant, t),
@@ -205,7 +209,7 @@ def _good(c, uid, tenant, name, t, problem=None):
         alerts.service_account(c, uid, "Stratum changed its password again", failing=False)  # fmt: skip
 
 
-def _bad(c, row, text, *, absent=False, later=None):
+def _bad(c, row, text, *, absent=False, later=None, tell=False):
     t = now()
     first = not made(row)
     tries = (row["tries"] or 0) + (not absent)
@@ -215,7 +219,7 @@ def _bad(c, row, text, *, absent=False, later=None):
         due = NEVER
     warned = row["warned"]
     # One that is not tried again for weeks is told at once.
-    if (tries >= WARN or later) and not warned:
+    if (tries >= WARN or later or tell) and not warned:
         what = "could not make its own account" if first else "could not change its password"  # fmt: skip
         if alerts.service_account(c, row["id"], f"Stratum {what}. {text}", failing=True):  # fmt: skip
             warned = t
@@ -244,7 +248,7 @@ def outcome(c, uid, state, code, text, name):
     if state == "done":
         _good(c, uid, row["tenant"], name, now())
     else:
-        _bad(c, row, text, absent=code in ABSENT)
+        _bad(c, row, text, absent=code in ABSENT, tell=code == "locked")
 
 
 # ---------------------------------------------------------------- what is due
@@ -268,8 +272,33 @@ def _actor(tenant, name="Stratum"):
     }
 
 
+def started():
+    """Both the server and the worker hand out jobs, so each of them waits."""
+    global STARTED
+    STARTED = now()
+
+
+def quiet(asked):
+    """Whether something asked for at this time still has to wait after a start."""
+    return now() < STARTED + QUIET and (asked or 0) < STARTED
+
+
+def _claim(c, uid, t, until):
+    """Take a device that is due. Of two that try at once, one gets it."""
+    return bool(
+        run(
+            c,
+            "UPDATE service_accounts SET next_at=:x WHERE device=:d AND next_at<=:t",
+            x=until,
+            d=uid,
+            t=t,
+        ).rowcount
+    )
+
+
 def begin(c, only=None):
-    """Hand out what is due: the switches as rotations. Returns the Fireboxes."""
+    """Hand out what is due: the switches as rotations. Returns the Fireboxes. only: the
+    devices a person asked for just now; the Fireboxes of these follow with the worker."""
     if not config_save.enabled(c, SETTING):
         return []
     t = now()
@@ -288,8 +317,13 @@ def begin(c, only=None):
     for r in rows:
         if r["id"] in busy or (only is None and not _up(r)):
             continue
+        # Finding out how an open change ended is always allowed.
+        if only is None and not r["open"] and quiet(r["asked"]):
+            continue
         if r["platform"] == FIREBOX:
-            boxes.append(r["id"])
+            # Longer than one takes. Its result sets the real time.
+            if only is None and _claim(c, r["id"], t, t + 600):
+                boxes.append(r["id"])
         elif why := why_not(r) or (_changed_by_hand(r) and "hand"):
             if why == "hand":
                 # Somebody gave Stratum another login on purpose.
@@ -306,14 +340,11 @@ def begin(c, only=None):
         for at in range(0, len(found), rotation.MOST):
             part = found[at : at + rotation.MOST]
             fresh = not made(part[0])
-            for r in part:
-                # Until its outcome is known, or the approval is given.
-                run(
-                    c,
-                    "UPDATE service_accounts SET next_at=:x WHERE device=:d",
-                    x=NEVER if fresh else t + DAY,
-                    d=r["id"],
-                )
+            # Until the outcome is known, or the approval is given.
+            until = NEVER if fresh else t + DAY
+            part = [r for r in part if _claim(c, r["id"], t, until)]
+            if not part:
+                continue
             rotation._create(
                 c,
                 _actor(tenant, actor),
@@ -354,7 +385,13 @@ def work():
 async def firewall(uid):
     import watchguard_setup
 
-    good, text, partly = await watchguard_setup.scheduled(uid)
+    try:
+        good, text, partly = await watchguard_setup.scheduled(uid)
+    except HTTPException as problem:
+        good, text, partly = False, str(problem.detail), False
+    except Exception:
+        LOG.exception("The new password of a Firebox failed.")
+        good, text, partly = False, "Stratum could not carry out the change.", False
 
     def keep():
         with db.engine.begin() as c:
@@ -380,11 +417,20 @@ async def firewall(uid):
     await asyncio.to_thread(keep)
 
 
+async def turn():
+    for uid in await asyncio.to_thread(work):
+        try:
+            await firewall(uid)
+        except Exception:
+            # The others still get their turn.
+            LOG.exception("Following a service account failed.")
+
+
 async def worker():
+    started()
     while True:
         try:
-            for uid in await asyncio.to_thread(work):
-                await firewall(uid)
+            await turn()
         except Exception:
             LOG.exception("Following service accounts failed.")
         await asyncio.sleep(TICK)
@@ -499,7 +545,7 @@ def ask(user, data):
             want(c, user, uid)
             run(
                 c,
-                """UPDATE service_accounts SET next_at=:t,tries=0,problem=NULL,actor=:a
+                """UPDATE service_accounts SET next_at=:t,asked=:t,tries=0,problem=NULL,actor=:a
                 WHERE device=:d""",
                 t=t,
                 a=user["name"],

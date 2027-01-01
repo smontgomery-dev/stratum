@@ -111,7 +111,7 @@ SERVICE_MESSAGES = {
     "ssh_key": "Stratum has no confirmed SSH key for this switch. Confirm it in the Terminal setup on its page. Nothing changed.",
     "unsupported": "Stratum cannot make an account on this switch. Nothing changed.",
     "unconfirmed": "Stratum lost contact during the change and is finding out which account works.",
-    "locked": "Neither the new account nor the login before it works. Somebody may have changed them on the switch. Enter a working login with Edit.",
+    "locked": "Neither the new account nor the login before it works. Somebody may have changed them on the switch. Stratum keeps trying the new one. Show password has both; or enter a working login with Edit.",
     "off": "Stratum's own accounts were turned off before this was sent. Nothing changed.",
 }
 SNMP_MESSAGES = {
@@ -618,6 +618,8 @@ def _dispatch(c, rid):
         ):
             _send(c, rotation, item, check=True)
     items = _items(c, rid)
+    if rotation["service"] and service_accounts.quiet(rotation["created"]):
+        return  # Left over from before an upgrade that may still be taken back.
     if not config_save.enabled(c, _setting(rotation)):
         for item in items:
             _set(c, item, "queued", "skipped", code="off", finished=t)
@@ -672,6 +674,27 @@ def hold(c, uid):
     )
 
 
+def postponed(c, row):
+    """Put off a queued change of a service account from before this start: an upgrade that
+    is taken back would restore a database that never saw the new password."""
+    job = json.loads(row["job"])
+    created = run(
+        c,
+        """SELECT r.created FROM credential_items i JOIN credential_rotations r
+        ON r.id=i.rotation WHERE i.id=:i AND r.service=1""",
+        i=job["item"],
+    ).scalar()
+    if job["check"] or created is None or not service_accounts.quiet(created):
+        return False
+    run(
+        c,
+        "UPDATE port_jobs SET requested=:t WHERE id=:i AND state='queued'",
+        t=service_accounts.STARTED + service_accounts.QUIET,
+        i=row["id"],
+    )
+    return True
+
+
 def order(c, uid, job):
     """The job as the poller needs it, with its secrets, or None when it is no longer
     wanted."""
@@ -713,7 +736,10 @@ def order(c, uid, job):
                 "new": shared["password"] if shared else generate(),
                 "spare": _spare(),
             }
-            if rotation["service"]:
+            if rotation["service"] and (held := _locked(c, uid, login)):
+                # Try the account of the last change again before making another.
+                kept = held | {"resumed": True}
+            elif rotation["service"]:
                 name = drivers.account(login[0])[0]
                 kept["spare"] = None
                 kept["name"] = "stratum-" + secrets.token_hex(2)
@@ -738,7 +764,22 @@ def order(c, uid, job):
                 "drop": kept["drop"],
                 "host_key": routing.host_key(c, uid),
             }
-    return out | {"check": job["check"]}
+    resumed = rotation["service"] and bool(kept.get("resumed"))
+    return out | {"check": job["check"] or resumed}
+
+
+def _locked(c, uid, login):
+    """What the last change of a switch left when neither login worked, as long as the
+    stored login is still the one from then."""
+    text = run(
+        c,
+        """SELECT i.secret FROM credential_items i JOIN credential_rotations r
+        ON r.id=i.rotation WHERE i.device=:d AND i.state='locked' AND r.service=1
+        AND i.secret IS NOT NULL ORDER BY i.finished DESC LIMIT 1""",
+        d=uid,
+    ).scalar()
+    kept = _open(text)
+    return kept if kept and [kept["user"], kept["old"]] == list(login) else None
 
 
 # ---------------------------------------------------------------- results
@@ -776,9 +817,19 @@ def outcome(c, job, answer):
     if not device:
         _set(c, item, "sending", "skipped", code="gone", finished=t, secret=None)
         return code
-    if code in ("unconfirmed", "lost") or (check and code not in known):
+    resumed = bool(kept.get("resumed"))
+    service = rotation["service"]
+    if (
+        code in ("unconfirmed", "lost")
+        or (check and code not in known)
+        # A switch can refuse a good login for a moment, and the one before it may be gone.
+        or (service and code == "locked")
+    ):
         tries = item["tries"] + 1
-        if tries > len(CHECKS):
+        if resumed:
+            # That was tried for hours already. What is known stays with the item before.
+            code = "locked" if code == "locked" else "unreachable"
+        elif tries > len(CHECKS):
             code = "locked"
         else:
             wait = CHECKS[tries - 1]
@@ -816,7 +867,16 @@ def outcome(c, job, answer):
     if left and "secret" in values and state != "done" and not rotation["service"]:
         values["secret"] = item["secret"]
     _set(c, item, "sending", state, **values)
-    if rotation["service"]:
+    if service:
+        if code in ("applied", "reverted", "unsaved"):
+            # It is known now which login works.
+            run(
+                c,
+                """UPDATE credential_items SET secret=NULL WHERE device=:d
+                AND state='locked' AND rotation IN
+                (SELECT id FROM credential_rotations WHERE service=1)""",
+                d=device["id"],
+            )
         text = _words(rotation, code, device["platform"])
         service_accounts.outcome(c, device["id"], state, code, text, kept.get("name"))
     _release(c, device["id"], 0)
@@ -1126,7 +1186,13 @@ def _shows(rotation, item, secret):
     """What an administrator may look up about a switch: passwords a person may need."""
     kept = _open(item["secret"])
     out: list = []
-    if rotation["kind"] != "login" or rotation["service"]:
+    if rotation["kind"] != "login":
+        return out
+    if rotation["service"]:
+        if kept and item["state"] == "locked":
+            out.append([f"New account {kept['name']}", kept["new"]])
+            before = drivers.account(kept["user"])[0]
+            out.append([f"The one before, {before}", kept["old"]])
         return out
     if kept:
         if item["state"] == "done":
