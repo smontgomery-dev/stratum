@@ -1,4 +1,4 @@
-<img src="stratum.png" width="92" alt="">
+<img src="stratum.svg" width="92" alt="">
 
 # Stratum
 

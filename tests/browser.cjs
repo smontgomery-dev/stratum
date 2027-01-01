@@ -707,9 +707,12 @@ with tempfile.TemporaryDirectory() as folder:
       b.title && b.querySelector('.object-icon path,.illustrated,.security-shield,.cves-bug'))));
     // Menu art only: the switcher reuses the Organizations and Sites art.
     assert.equal(await page.locator('#sidebar .illustrated:not(#scope-bar *)').count(),18);
+    // The default theme draws outlines instead. The art belongs to the others, such as Havron.
+    await page.evaluate(()=>{document.documentElement.dataset.theme='havron'});
     assert(await page.locator('#sidebar .illustrated:not(#scope-bar *)').evaluateAll(icons=>
       new Set(icons.map(el=>getComputedStyle(el).backgroundPosition)).size===icons.length &&
       icons.every(el=>getComputedStyle(el).backgroundImage.includes('navigation.png'))));
+    await page.evaluate(()=>{document.documentElement.dataset.theme='stratum'});
     // Security › Suspicious clients is its own page: its own title and sidebar icon, no shared tab bar.
     await visit('suspicious');
     await page.waitForSelector('#suspect-body details[data-finding]');
@@ -955,13 +958,13 @@ with tempfile.TemporaryDirectory() as folder:
     await shot('dashboard');
     await page.click('header .appearance-button');
     const palettes = new Set();
-    for (const id of ['daylight','midnight','sage','violet','sand','evergreen','slate','espresso','graphite','lagoon','rosewood','twilight','contrast','ember','paper','lavender','blush','harbor','stratum']) {
+    for (const id of ['havron','daylight','midnight','sage','violet','sand','evergreen','slate','espresso','graphite','lagoon','rosewood','twilight','contrast','ember','paper','lavender','blush','harbor','stratum']) {
       await theme(id);
       assert.equal(await currentTheme(),id);
       palettes.add(await page.locator('header').evaluate(el=>getComputedStyle(el).backgroundColor));
       await fit();
     }
-    assert.equal(palettes.size,19);
+    assert.equal(palettes.size,20);
     assert.deepEqual(await page.locator('#theme-list h3').allInnerTexts(),['DARK','LIGHT','AUTOMATIC']);
     await page.keyboard.press('Escape');
     if (await page.isVisible('#sidebar [data-page=devices]')) await page.click('[data-more=network]>summary');

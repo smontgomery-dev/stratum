@@ -142,10 +142,114 @@ const navigationIcons = {
 };
 // Navigation artwork is served locally in a 6×6 sheet. Keep vector icons for admin-only tools.
 const illustratedIcons = new Set(["dashboard","organizations","locations","monitoring","noc","devices","interfaces","wireless","wired","routing","diagram","wizards","recommendations","commands","syslog","health","inventory","firmware","site","settings","release","polling","account"]);
+// The same objects as plain outlines, for themes with a calm menu (appearance.css, "The Stratum theme").
+// Both drawings are in the page, so that switching the theme needs no new one.
+const outlineIcons = {
+  dashboard: icons.dashboard,
+  organizations: icons.building,
+  locations: icons.pin,
+  monitoring: icons.activity,
+  account: icons.user,
+  noc: 'M3 4h18v12H3zM8 20h8M12 16v4M7 11l3-3 2 2 4-3',
+  devices: 'M3 5h18v6H3zM3 13h18v6H3zM7 8h.01M7 16h.01M11 8h6M11 16h6',
+  interfaces: icons.ports,
+  wireless: icons.wifi,
+  wired: icons.plug,
+  routing: icons.routing,
+  diagram: icons.topology,
+  wizards: icons.wand,
+  recommendations: 'M9 18h6M10 21h4M8.500 15a6 6 0 1 1 7 0v1h-7z',
+  commands: icons.console,
+  syslog: icons.list,
+  health: icons.pulse,
+  inventory: icons.archive,
+  firmware: icons.chip,
+  site: 'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4',
+  settings: icons.gear,
+  release: 'M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800zM19 16v4M17 18h4',
+  polling: icons.sync,
+  calls: 'M6 3h3l2 5-2.500 1.500a11 11 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3',
+  setup: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M15.500 8.500l-2 5-5 2 2-5z',
+  automations: 'M13 2 5 13h6l-1 9 9-12h-6z',
+  'connector-traffic': 'M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4',
+  'connector-stock': 'M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10',
+  'connector-updates': icons.sync,
+  connectors: 'M3 14h18v6H3zM7 17h.01M11 17h6M12 14v-3M8.500 8.500a5 5 0 0 1 7 0M5.500 5.500a9 9 0 0 1 13 0',
+  synthetics: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M6 12h3l2-4 2 8 2-4h3',
+  'auth-overview': icons.shield,
+  'auth-log': icons.list,
+  'auth-sessions': 'M16 20v-1a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v1M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 11l2 2 3-4',
+  'auth-signins': 'M14 4h6v16h-6M3 12h11m-4-4 4 4-4 4',
+  'auth-identities': 'M3 5h18v14H3zM10.500 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0M5.500 16q3-4 6 0M15 10h3M15 14h3',
+  'auth-servers': 'M3 4h18v6H3zM3 14h9M3 14v6h8M7 7h.01M7 17h.01M19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0M15 18.500V22l1.500-1 1.500 1v-3.500',
+  flows: 'M3 7h13m-4-4 4 4-4 4M21 17H8m4-4-4 4 4 4',
+  security: icons.lock,
+  cves: 'M8 9a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0zM8 12H3M21 12h-5M8 8 5 5M16 8l3-3M8 16l-3 3M16 16l3 3M12 11v8M9.500 6 8 3M14.500 6 16 3',
+  'vpn-clients': 'M14 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M11.500 8a3.500 3.500 0 1 1-7 0 3.500 3.500 0 0 1 7 0M15 11h7v6h-7zM16.500 11V9.500a2 2 0 0 1 4 0V11',
+  vpn: 'M3 9h4v6H3zM17 9h4v6h-4zM7 12h2M15 12h2M9 10h6v5H9zM10.500 10V8.500a1.500 1.500 0 0 1 3 0V10',
+  firewall: 'M3 4h18v16H3zM3 9.300h18M3 14.700h18M9 4v5.300M15 9.300v5.400M9 14.700V20',
+  acls: 'M10 6h11M10 12h11M10 18h11M3 6l1.500 1.500L7 5M3 12l1.500 1.500L7 11M3.500 16.500l3 3M6.500 16.500l-3 3',
+  backups: 'M4 6q0-3 8-3t8 3-8 3-8-3M4 6v12q0 3 8 3t8-3V6M4 12q0 3 8 3t8-3',
+  alerts: icons.bell,
+  approvals: 'M9 3h6v3H9zM15 4.500h4V21H5V4.500h4M9 13.500l2 2 4-4.500',
+  'device-tests': 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.500 15h9',
+  compliance: icons.shield,
+  'switch-passwords': 'M12 8a4.500 4.500 0 1 1-9 0 4.500 4.500 0 0 1 9 0M11 11l9 9M17 17l2.500-2.500M14 14l2-2',
+  offboarded: icons.archive,
+  members: 'M15 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M12 8a3.500 3.500 0 1 1-7 0 3.500 3.500 0 0 1 7 0M16 4.700a3.500 3.500 0 0 1 0 6.600M22 20v-1a4 4 0 0 0-3-3.900',
+  audit: 'M14 3H5v18h14V8zM14 3v5h5M9 13h6M9 17h4',
+  vlans: 'M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5',
+  lifecycle: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4',
+  search: icons.search,
+  ipam: 'M4 9h16M4 15h16M10 3 8 21M16 3l-2 18',
+  notes: 'M5 3h14v12l-6 6H5zM19 15h-6v6M9 8h6M9 12h4',
+  clients: 'M3 5h13v10H3zM1 19h12M16 10h6v10h-6zM19 17h.01',
+  events: 'M4 4h16v16H4zM8 9h8M8 13h5M8 17h3',
+  suspicious: 'M13 20H3v-1a5 5 0 0 1 5-5h3M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0M19.200 18.200 22 21',
+  quarantine: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M5 5l14 14',
+  cables: 'M6 3v5M10 3v5M4 8h8v3a4 4 0 0 1-8 0zM8 15v1a4 4 0 0 0 8 0V9a3 3 0 0 1 5 0v11',
+  fabric: 'M4 3h5v5H4zM15 3h5v5h-5zM4 16h5v5H4zM15 16h5v5h-5zM6.500 8v8M17.500 8v8M8 8l8 8M16 8l-8 8',
+  threatintel: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 2v5M12 17v5M2 12h5M17 12h5',
+  'firewall-rules': 'M3 5h18M3 10h18M3 15h8M3 20h6M14 17.500l2.500 2.500 4.500-5',
+  'sec-overview': icons.shield,
+  'lan-threats': 'M9 3h6v5H9zM3 16h6v5H3zM12 8v4M6 16v-4h10M18 14l4 7h-8zM18 17v1.500',
+  'wl-overview': icons.bars,
+  aps: 'M4 15h16v5H4zM8 17.500h.01M8.500 11.500a5 5 0 0 1 7 0M5.500 8a9.500 9.500 0 0 1 13 0',
+  ssids: icons.wifi,
+  'wl-health': icons.pulse,
+  'wl-rf': 'M2 19c4 0 3-13 6-13s2 13 6 13M10 19c4 0 3-9 6-9s2 9 6 9',
+  'wl-air': 'M12 13v8M12 11h.01M8.500 14.500a5 5 0 0 1 0-7M15.500 7.500a5 5 0 0 1 0 7M5.500 17.500a9 9 0 0 1 0-13M18.500 4.500a9 9 0 0 1 0 13',
+  'wl-events': icons.list,
+  'wl-gauge': 'M3 18a9 9 0 1 1 18 0M12 18l4-6',
+  'wl-fail': icons.warning,
+  'wl-trend': 'M3 3v18h18M7 15l4-5 3 3 6-7',
+  esxi: 'M3 3h18v7H3zM3 14h18v7H3zM7 6.500h.01M7 17.500h.01M12 10v4',
+  ups: 'M2 7h17v10H2zM22 10v4M11.500 8.500l-3 4h4l-2 3',
+  internet: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M2 12h20M12 2c-5 5-5 15 0 20M12 2c5 5 5 15 0 20',
+  history: icons.history,
+  capacity: 'M4 20V12M10 20V8M16 20v-6M22 20H2M3 5h18',
+  reports: 'M14 3H5v18h14V8zM14 3v5h5M9 17v-3M12 17v-6M15 17v-4',
+  incidents: icons.warning,
+  timeline: 'M6 4v16M10 6h10M10 12h7M10 18h9M6 6h.01M6 12h.01M6 18h.01',
+  outages: 'M13 2 5 13h6l-1 9 9-12h-6z',
+  speedtest: 'M3 18a9 9 0 1 1 18 0M12 18l4-6',
+  ping: 'M3 12h4M17 12h4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 3v1M12 20v1',
+  segmentation: 'M4 4h6v6H4zM4 14h6v6H4zM17 8h4v8h-4zM13.500 3v18',
+  exposure: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6M10 7v6M7 10h6',
+  plugins: icons.plug,
+  flare: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
+  decoys: icons.eye,
+  intrusion: 'M12 2Q7 5 3 5v5q0 8 9 12 9-4 9-12V5q-4 0-9-3ZM12 8v5M12 16v.1',
+  dnslookups: 'M3 4h18v6H3zM3 14h7M3 14v6h8M7 7h.01M7 17h.01M19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0M18.500 18 21 20.500',
+  decrypted: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.500-2M12 15v2',
+  'packet-captures': 'M3 4h18v12H3zM7 8h5M7 12h8M12 16v4M8 20h8',
+  tasks: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4M12 13v3l2 1'
+};
+const outline = name => outlineIcons[name] ? `<svg class="line" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${outlineIcons[name]}"/></svg>` : '';
 const securityPages = ['sec-overview','security','acls','cves','exposure','segmentation','suspicious','lan-threats','quarantine','firewall-rules','firewall','decrypted','intrusion','decoys','flare','dnslookups','threatintel'];
 function objectIcon(name) {
-  if(illustratedIcons.has(name))return `<i class="object-icon illustrated art-${name}" aria-hidden="true"></i>`;
-  return `<svg class="object-icon" viewBox="0 0 16 16" aria-hidden="true">${navigationIcons[name]}</svg>`;
+  if(illustratedIcons.has(name))return `<i class="object-icon illustrated art-${name}" aria-hidden="true">${outline(name)}</i>`;
+  return `<svg class="object-icon" viewBox="0 0 16 16" aria-hidden="true">${navigationIcons[name]}${outline(name)}</svg>`;
 }
 // The connector's logo: a brain whose right half is wired like a circuit board. It takes
 // the theme's own accent, so it is readable on every background. navigationIcons.connectors
@@ -739,10 +843,11 @@ const isHost = d => platformRegistry[d.platform]?.role === 'host';
 const snmpPolled = d => isFirewall(d) || platformRegistry[d.platform]?.api === 'SNMP (read-only)';
 const wirelessView = () => page === 'wireless' || page === 'aps' || page === 'ssids';
 const formatCount = n => Number.isInteger(n) ? n.toLocaleString() : '—';
-function metric(filter, title, value, style='', total=null) {
+// `note` and the bar are shown by the default theme only (appearance.css).
+function metric(filter, title, value, style='', total=null, note='') {
   const denominator = total === null ? '' : `<small> / ${formatCount(total)}</small>`;
   return `<button class="metric ${style}" data-filter="${filter}">
-    <span>${title}</span><strong>${formatCount(value)}${denominator}</strong></button>`;
+    <span>${title}</span><strong>${formatCount(value)}${denominator}</strong>${note ? `<em>${note}</em>` : ''}${total && value !== null ? `<i class="metric-bar" style="--part:${100*value/total}%"></i>` : ''}</button>`;
 }
 function overview() {
   const all = scoped(), rows = all.filter(inUse);
@@ -758,12 +863,15 @@ function overview() {
   if(alerts.contentKey!==warning){alerts.innerHTML=warning;alerts.contentKey=warning}
   const count = Object.fromEntries(states);
   const reporting = rows.some(d=>!noReport(d) && Array.isArray(d.latest.ports));
+  const troubled = count.partial+count.stale+count.error, used = links.filter(({p})=>connected(p)).length;
+  // One device down never reads as 100%.
+  const share = (n,of) => (n===of ? 100 : Math.min(99,Math.round(100*n/of)))+'%';
   $('metrics').innerHTML =
     metric('','Devices',rows.length) +
-    metric('online','Online',count.online,'online') +
-    metric('attention','Needs attention',count.partial+count.stale+count.error,'attention') +
-    metric('connected','Connected ports',reporting ? links.filter(({p})=>connected(p)).length : null,
-      '',reporting ? links.length : null);
+    metric('online','Online',count.online,'online',null,rows.length ? share(count.online,rows.length) : '') +
+    metric('attention','Needs attention',troubled,troubled ? 'attention' : 'attention none',null,rows.length && !troubled ? 'Healthy' : '') +
+    metric('connected','Connected ports',reporting ? used : null,
+      'wide',reporting ? links.length : null,reporting && links.length ? share(used,links.length)+' in use' : '');
   const segmented = states.filter(([,n])=>n).length>1;
   let sum = 0;
   const arcs = states.map(([key,n]) => {
@@ -2088,7 +2196,12 @@ function layoutNavigation(){
   const slim=!mobileNavigation.matches && $('shell').classList.contains('compact');
   const expanded=!mobileNavigation.matches&&!slim;
   // The organization and site switcher sits at the top of the sidebar, under the logo and your account, in every layout.
-  const anchor=document.querySelector('#sidebar .account');
+  // The default theme shows the account at the right of the top bar instead, where there is room for it.
+  const account=document.querySelector('#shell .account'), brand=document.querySelector('#sidebar .brand');
+  const top=document.documentElement.dataset.theme==='stratum' && !mobileNavigation.matches;
+  if(top){ if(account.parentElement!==$('noc').parentElement)$('noc').after(account) }
+  else if(brand.nextElementSibling!==account)brand.after(account);
+  const anchor=top?brand:account;
   if(anchor.nextElementSibling!==$('scope-bar'))anchor.after($('scope-bar'));
   $('menu').setAttribute('aria-expanded',String(expanded || $('shell').classList.contains('open')));
   const opened=openGroups.get();
@@ -2102,6 +2215,7 @@ for(const group of groups){
   });
 }
 mobileNavigation.addEventListener('change',()=>{ closeMenu();layoutNavigation() });
+new MutationObserver(layoutNavigation).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 $('shell').classList.toggle('compact',preference.get('rail') === 'compact');
 $('menu').onclick = () => {
   if (matchMedia('(max-width:900px)').matches) {

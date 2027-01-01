@@ -22,6 +22,16 @@
   --shade:#0006;
   --shadow:0 2px 5px #02071014;
 }
+[data-theme="stratum"] {
+  --base:#0b0f19; --sidebar:#0d1320; --panel:#111827; --raised:#182133;
+  --input:#0d1422; --hover:#1c273a; --line:#1f2a3c; --border:#2e3c52;
+  --muted:#93a1b7; --secondary:#c6d0de; --text:#f3f5f9;
+  /* Emerald marks what is chosen or well. Orange is kept for the one main action of a page (--cta). */
+  --orange:#10b981; --accent:#34d399; --on-accent:#04150e;
+  --green:#10b981; --red:#f87171; --yellow:#f5b83d; --blue:#6ea8fe;
+  --warm:#fb923c; --cta:#c94d0a; --on-cta:#fff;
+  --shade:#0007; --shadow:none;
+}
 [data-theme="midnight"] {
   --base:#081223; --sidebar:#0c1830; --panel:#112039; --raised:#192b49;
   --input:#0b172d; --hover:#1d3354; --line:#243957; --border:#364e6c;
@@ -161,7 +171,7 @@
 .object-icon .fold {stroke-width:.95}
 :is(.object-icon,.sensor-logo) .node {fill:var(--on-accent)}
 h2 .sensor-logo {width:26px;height:26px;margin:-4px 9px -2px 0}
-:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="graphite"],[data-theme="lagoon"],[data-theme="rosewood"],[data-theme="twilight"],[data-theme="contrast"]) .object-icon {
+:root:is([data-theme="havron"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="graphite"],[data-theme="lagoon"],[data-theme="rosewood"],[data-theme="twilight"],[data-theme="contrast"]) .object-icon {
   filter:brightness(1.23) saturate(.88)
 }
 
@@ -445,7 +455,7 @@ header #scope-bar svg:last-child {transform:rotate(90deg);margin:0}
   .compact #sidebar nav button .illustrated {width:22px;height:22px}
 }
 #sidebar #release-open {gap:8px;padding-inline:10px}
-:root:is([data-theme="stratum"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="contrast"]) .object-icon.illustrated {
+:root:is([data-theme="havron"],[data-theme="midnight"],[data-theme="violet"],[data-theme="evergreen"],[data-theme="slate"],[data-theme="espresso"],[data-theme="contrast"]) .object-icon.illustrated {
   filter:drop-shadow(0 0 .65px #e3efff9c)
 }
 .art-account {background-position:100% 100%}
@@ -619,4 +629,166 @@ header .site .illustrated {width:22px;height:22px}
   .compact #sidebar nav small.alert-count:not([hidden]):not(.nav-health) {
     display:block;position:absolute;top:5px;right:5px;width:8px;min-width:0;height:8px;padding:0;border-radius:50%;font-size:0;background:var(--tone)
   }
+}
+
+/* The Stratum theme: the default look. Flat slate panels, one emerald accent, outline icons and
+   room around things. Every rule is scoped, so Havron (the former default) and the other themes
+   keep their own look. :where() leaves the rules of single pages in charge. */
+.metric em,.metric-bar {display:none}
+button.talker-where small {max-width:100%}
+/* An outline lies inside its icon, so rules for the icons of a button must not reach it. */
+.object-icon>.line {display:none!important}
+[data-theme="stratum"] .object-icon>.line {display:block!important;position:static!important;width:100%!important;height:100%!important;margin:0!important;color:inherit!important}
+[data-theme="havron"] :is(.brand,.release-heading,.tnode) img[src$="stratum.svg"] {content:url("./stratum.png")}
+:root[data-theme="stratum"] {
+  --tint:color-mix(in srgb,var(--green) 11%,transparent);
+  --accent-line:color-mix(in srgb,var(--green) 32%,var(--line));
+}
+:where(:root[data-theme="stratum"]) :is(h3,dt) {text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:500}
+:where(:root[data-theme="stratum"]) :is(button,input,select,.field) {border-radius:8px}
+[data-theme="stratum"] {
+  h1 {letter-spacing:-.5px}
+  .panel,dialog {border-radius:10px}
+  .panel-title {padding:14px 18px}
+  .workspace {padding-top:24px}
+  ::selection {background:color-mix(in srgb,var(--green) 35%,transparent)}
+
+  /* Warnings that borrowed the accent keep a warm tone next to emerald. */
+  .stale,.health-issues li.stale {--tone:var(--warm)}
+  #warning.connection {color:var(--yellow)}
+  .tlink.manual {--link:var(--blue)}
+  .tleg.manual {--key:var(--blue)}
+  .tmark.manual circle {stroke:var(--blue)}
+  .tmark.manual text {fill:var(--blue)}
+  .syn-phases .connect,.syn-key .connect {--tone:var(--blue)}
+  :is(#cve-body,#suspect-body) b.partial,#cve-body .cve-life {color:var(--warm)}
+  #cve-body .cve-next li.partial::marker {color:var(--warm)}
+  .vpc-risk {border-left-color:var(--yellow);background:var(--warning-bg)}
+  .cmd-task mark {color:var(--yellow)}
+
+  /* The one main action */
+  button.primary,#local a,.empty button.primary {background:var(--cta);color:var(--on-cta);font-weight:600}
+  :is(button.primary,.empty button.primary):hover:not(:disabled),#local a:hover {background:color-mix(in srgb,var(--cta) 88%,#fff);color:var(--on-cta)}
+  button.primary:not(:disabled,.danger):hover {box-shadow:none;translate:0 0}
+
+  /* Outline icons take the color of their text. */
+  .object-icon:has(.line) {
+    filter:none;background:none;color:var(--muted);fill:none;
+    >:not(.line) {display:none}
+  }
+  #title .object-icon,.illustrated.wizard-art {color:var(--accent)}
+  :is(button:hover,.active,[aria-current],[aria-pressed=true],[aria-selected=true])>.object-icon {color:inherit}
+
+  /* Menu */
+  .brand {letter-spacing:.6px;font-weight:700}
+  #sidebar .brand {font-size:17px;letter-spacing:.6px;gap:10px;padding-left:20px}
+  #sidebar .brand img {width:28px;margin:0}
+  #sidebar #scope-bar {margin:14px 0 8px;background:none;border:1px solid var(--line);border-radius:9px}
+  #sidebar #scope-bar button {padding:8px 10px}
+  #sidebar #scope-bar button+button {border-top-color:var(--line)}
+  #sidebar #scope-bar span {text-transform:none;letter-spacing:0;font-size:11px;font-weight:450}
+  #sidebar #scope-bar b {font-size:13px;margin-top:1px}
+  #sidebar #scope-bar :is(.illustrated,button>svg:last-child) {color:var(--muted)}
+  #sidebar #scope-bar .illustrated {width:18px;height:18px}
+  #sidebar nav summary {font-weight:500;color:var(--secondary);border-radius:7px;height:34px}
+  @media(max-width:900px) { #sidebar nav summary {height:auto;min-height:42px} }
+  @media(min-width:1150px) and (max-height:900px) { .wall .board-body {gap:.8vh} }
+  #sidebar nav details[open]>summary {color:var(--text);font-weight:600}
+  #sidebar nav .nav-group:not([open]):has(.active)>summary {background:var(--raised);color:var(--text);box-shadow:inset 2px 0 var(--green)}
+  #sidebar nav button {font-size:12.5px;font-weight:450;height:31px;min-height:31px;border-radius:7px;gap:10px}
+  @media(max-width:900px) { #sidebar nav button {min-height:40px} }
+  #sidebar nav button.active {color:var(--text);background:var(--raised);font-weight:550;box-shadow:inset 2px 0 var(--green)}
+  #sidebar nav button.active .object-icon {color:var(--accent)}
+  #sidebar nav button .illustrated {width:16px;height:16px;margin-inline:1px}
+  #sidebar nav small:not(.nav-health,.alert-count,.nav-sum) {background:var(--hover)}
+  #release-open {color:var(--muted)}
+
+  @media(min-width:901px) {
+    .compact #sidebar .brand {padding:0}
+    .compact #sidebar #scope-bar button {padding:9px 0}
+    .compact header .site .illustrated {width:16px;height:16px;color:var(--muted)}
+  }
+
+  /* Top bar: search in the middle, the account at the right */
+  #shell header {background:var(--sidebar)}
+  #find {background:var(--input);border-color:var(--line);height:36px;width:min(30vw,340px);margin-inline:auto;border-radius:8px}
+  header .account {display:flex;align-items:center;gap:4px;padding-left:12px;border-left:1px solid var(--line)}
+  header #account-open {border:0;background:none;padding:4px 6px;gap:10px;text-align:left}
+  header #account-open:is(:hover,.active) {background:var(--raised)}
+  header .account-name {max-width:150px}
+  header .account-links {display:flex;margin:0}
+  header #account-settings {display:none}
+  header #logout {width:32px;min-height:32px;height:32px;padding:0;border:0;background:none;color:var(--muted)}
+  header #logout:hover {background:var(--raised);color:var(--text)}
+  header #logout span {display:none}
+  #shell header #noc {margin-inline:-6px 0}
+  .avatar {background:var(--raised);border-color:var(--border);color:var(--secondary)}
+  #simulation {background:none;border-color:var(--line);color:var(--yellow)}
+
+  /* Figures */
+  #metrics {gap:16px;background:none;border:0;border-radius:0;overflow:visible}
+  #metrics .metric {
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;gap:6px;color:var(--muted);justify-content:flex-start;
+    &::before {content:none}
+    &:hover {background:var(--raised);border-color:var(--border)}
+    strong {color:var(--text);font-size:26px;letter-spacing:-.5px}
+    em {
+      display:block;position:absolute;top:15px;right:16px;padding:1px 9px;border-radius:20px;
+      font-style:normal;font-size:11.5px;font-weight:500;color:var(--tone,var(--secondary));
+      background:color-mix(in srgb,var(--tone,var(--muted)) 10%,transparent);border:1px solid color-mix(in srgb,var(--tone,var(--muted)) 24%,transparent)
+    }
+    &.attention:not(.none) strong {color:var(--tone)}
+    &.none {--tone:var(--green)}
+  }
+  .metric-bar {
+    display:block;width:100%;height:4px;border-radius:2px;
+    background:linear-gradient(var(--green),var(--green)) no-repeat 0/var(--part) 100%,var(--line)
+  }
+
+  /* Internet links */
+  .wan-link {padding:0 18px 16px}
+  .wan-link+.wan-link {border-top:0}
+  .wan-head {margin:0 -18px 14px;padding:12px 18px;background:color-mix(in srgb,var(--raised) 65%,transparent);border-block:1px solid var(--line)}
+  .wan-link:first-of-type .wan-head {border-top:0}
+  .wan-head strong {font-size:15px}
+  .tag.main {color:var(--accent);background:var(--tint);border-color:var(--accent-line)}
+  .tag.spare {color:var(--yellow);background:color-mix(in srgb,var(--yellow) 9%,transparent);border-color:color-mix(in srgb,var(--yellow) 28%,transparent)}
+  #wan-links .wan-stats {background:none;border:0;padding:0;border-radius:0}
+  .wan-stats {grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 0}
+  .wan-stats>div {padding:0 10px 0 16px;border-left:1px solid var(--line)}
+  .wan-stats>div:nth-child(4n+1) {padding-left:0;border-left:0}
+  .wan-stats dd {font-size:15px}
+  .wan-bar {height:24px}
+
+  @media(min-width:1000px) {
+    #site-map .sm-stage {min-height:290px}
+    #distribution {min-height:0;padding-block:6px 18px}
+    #distribution .ring {max-width:150px}
+    /* With the busiest traffic there is a third panel for each side. */
+    #site-side:has(.wan-link+.wan-link):has(>#traffic-top:not([hidden])):has(>#site-map:not(.closed,[hidden])) {grid-template-areas:"map wan" "status wan" "polling traffic"}
+  }
+  @media(max-width:640px) {
+    .wan-stats {grid-template-columns:1fr 1fr}
+    .wan-stats>div:nth-child(odd) {padding-left:0;border-left:0}
+    #metrics {gap:10px}
+    #metrics .metric {padding:12px 14px}
+    #metrics .metric em {top:10px;right:10px}
+    #metrics .metric.wide em {display:none}
+  }
+
+  @media(min-width:1100px) { .op-grid:has(>article:nth-child(4):last-child) {grid-template-columns:repeat(4,minmax(0,1fr))} }
+
+  /* Tables, tabs, badges */
+  th,#list th {background:none;color:var(--muted);font-weight:500}
+  tbody tr:hover,#list tbody tr:hover {background:color-mix(in srgb,var(--raised) 55%,transparent)}
+  .segmented button[aria-pressed=true] {background:var(--raised);color:var(--text)}
+  .lit:not(#_) {background:linear-gradient(var(--lit-over,var(--lit-fill)) 0 0) padding-box,linear-gradient(var(--lit-line) 0 0) border-box}
+  .entry {background:var(--panel)}
+  .release-heading {border-top:0}
+
+  /* Sign-in */
+  .art {background:linear-gradient(160deg,#111827 0,#0b0f19 60%)}
+  .art .brand {font-size:20px;letter-spacing:.8px}
+  .art .brand img {width:34px;margin:0}
+  #login .field {background:var(--input)}
 }

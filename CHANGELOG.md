@@ -2,6 +2,14 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.2 · 2027-01-01 · `bc67ca218a0b`
+
+### Features and improvements
+
+- Stratum has a new default look on every page, the sign-in screen and the phone app: deep blue-black surfaces, green for status and for where you are, orange only for the main button, and simple line icons.
+- Stratum has a new logo, a hexagon with an S. It is also the browser icon and the icon of the phone app.
+- The earlier look and logo stay as a theme called Havron, under Appearance.
+
 ## 2027.01.01.1 · 2027-01-01 · `1117ba049190`
 
 ### Features and improvements

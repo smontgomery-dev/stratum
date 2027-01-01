@@ -1195,6 +1195,11 @@ def logo():
     return FileResponse(ASSETS / "stratum.png", media_type="image/png")
 
 
+@app.get("/stratum.svg", include_in_schema=False)
+def logo_vector():
+    return FileResponse(ASSETS / "stratum.svg", media_type="image/svg+xml")
+
+
 @app.get("/fabric.svg", include_in_schema=False)
 def fabric_picture():
     return FileResponse(ASSETS / "fabric.svg", media_type="image/svg+xml")

@@ -641,7 +641,7 @@ function topoScene(chosen,r) {
     const first = boxes.filter(p=>p.d && linked.has(p.id)), row = first.length ? Math.min(...first.map(p=>p.y)) : 0;
     const to = first.length ? first.filter(p=>p.y < row+20) : boxes.filter(p=>p.d);
     hub = {x:mid-125,y:edge.top-h-66,w:250,h,to};
-    html.push(`<div class="tnode collector ${path.tone}" style="left:${hub.x}px;top:${hub.y}px;height:${h}px"><img src="./stratum.png" alt="">
+    html.push(`<div class="tnode collector ${path.tone}" style="left:${hub.x}px;top:${hub.y}px;height:${h}px"><img src="./stratum.svg" alt="">
       <span class="tnode-text"><b>${escapeText(path.name)}</b><small>${escapeText(path.detail)}</small></span><i class="tdot"></i>${list.length ? `<span class="tchips">${list.map(c=>{
         const [tone,text] = connectorLabels[c.state] || ['unknown',c.state];
         return `<span class="tchip ${tone}" title="${escapeText(text)}"><i class="tdot"></i>${escapeText(c.name)}</span>`;
