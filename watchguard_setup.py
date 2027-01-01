@@ -1101,6 +1101,11 @@ async def scheduled(uid):
         taken, found = await connection_checks.run_own(
             uid, user["tenant"], target, (task["name"], task["old"]["account"]), task
         )
+    except HTTPException:
+        # Not handed out at all, so nothing changed.
+        if not settling:
+            await asyncio.to_thread(_forget, uid)
+        raise
     finally:
         await asyncio.to_thread(_finish, user, uid, target, task, found or {})
     if not taken:

@@ -33,6 +33,8 @@ A Firebox cannot delete accounts, so there the password is changed. Stratum keep
 
 ## When a change fails
 
+- For 30 minutes after Stratum starts, it changes no password by itself. An upgrade that fails goes back to the database from before it, which would not know a newer password. What an administrator asks for after the start is done at once.
+- When neither the new account nor the one before signs in, you are told at once. Stratum keeps both passwords for 90 days and tries the new account again each time. An administrator can see both with **Show password**.
 - Stratum tries again after an hour, after six hours, then daily. A first account is tried three times, then it waits for **Try again**.
 - After the second failure the site's alert rule for devices sends a message, and another one when it works again. The recommendations list it, and the page says why.
 - A device that does not answer its polls is left alone until it is back.
