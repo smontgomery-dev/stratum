@@ -19,10 +19,23 @@ import db
 import drivers
 import firewall_setup
 import fortigate_setup as setup
+import unifi_lab
+import unifi_logs
 from conftest import site_exchange
 from test_app import login
 from test_connectors import EMPTY, SITE
-from test_firewall_setup import ADMIN, NEW, SHELLS, Asa, Forti, PanOs, SophosFw, go
+from test_firewall_setup import (
+    ADMIN,
+    NEW,
+    SHELLS,
+    Asa,
+    Forti,
+    OpnSense,
+    PanOs,
+    Pf,
+    SophosFw,
+    go,
+)
 from test_fortigate_setup import Fresh
 from test_fortinet import GATE, TOKEN
 from test_receiver_ports import paired, report
@@ -85,7 +98,7 @@ def one(client, monkeypatch):
     login(client)
     _, identity = paired(client)
     report(identity)
-    at = SimpleNamespace(box=None, snmp=True, slow=0)
+    at = SimpleNamespace(client=client, box=None, snmp=True, slow=0)
     monkeypatch.setattr(setup, "_made", lambda n=[0]: (n.append(0), NEW[len(n) % 2])[1])
 
     async def run_check(user, session, data, request, device=None, task=None):
@@ -150,6 +163,7 @@ def test_one_admin_sign_in(one):
         g.click("[data-af=another]")
         expect(page).to_contain_text("Which make is it?")
         g.click("#af-makes [data-make=asa]")
+        expect(g.locator("#af-body [name=password]")).to_be_visible()
         g.fill("#af-body [name=address]", GATE)
         g.fill("#af-body [name=username]", "x")
         g.fill("#af-body [name=password]", "x")
@@ -210,11 +224,15 @@ def test_every_make_has_its_form(one):
         g.select_option("#af-body [name=site]", SITE)
         expect(page).to_contain_text("with 192.0.2.5 as an allowed address")
         shot("10-sophos")
-        for make, said in (("opnsense", "API secret"), ("srx", "Junos"), ("mikrotik", "group full"), ("checkpoint", "Gaia")):  # fmt: skip
+        for make, said in (("opnsense", "one-time code"), ("srx", "Junos"), ("mikrotik", "group full"), ("checkpoint", "Gaia")):  # fmt: skip
             g.click("[data-af=make]")
             g.click(f"#af-makes [data-make={make}]")
             expect(page).to_contain_text(said)
             assert fits(g)
+        g.click("[data-af=make]")
+        g.click("#af-makes [data-make=opnsense]")
+        g.click("[data-method=key]")
+        expect(page).to_contain_text("API secret")
         # What cannot be set up from outside goes to the steps by hand, and back.
         g.click("[data-af=make]")
         g.click("#af-makes [data-make=sonicwall]")
@@ -234,6 +252,94 @@ def test_every_make_has_its_form(one):
         shot("12-from-the-logs")
         g.click("[data-af=logs]")
         expect(g.locator("#guide")).to_contain_text("Address the firewall sends syslog from")  # fmt: skip
+
+
+def test_a_pfsense_from_start_to_end(one):
+    """The package is missing, and the rules do not log."""
+    one.box = Pf()
+    with console() as g:
+        shot, page = shooter(g), g.locator("#af-body")
+        choose(g, "pfsense")
+        g.select_option("#af-body [name=site]", SITE)
+        g.fill("#af-body [name=address]", GATE)
+        g.fill("#af-body [name=username]", ADMIN[0])
+        g.fill("#af-body [name=password]", ADMIN[1])
+        g.click("#af-body button[type=submit]")
+        g.click("[data-af=trust]")
+        expect(page).to_contain_text("package net-snmp")
+        expect(g.locator("#af-body [name=traffic]")).to_be_checked()
+        shot("22-pfsense-review")
+        phone(g, shot, "22-pfsense-review-phone")
+        g.click("#af-body button[type=submit]")
+        expect(page).to_contain_text("edge-pf is added", timeout=30000)
+        expect(page).to_contain_text("Every rule logs its traffic")
+        shot("23-pfsense-added")
+        phone(g, shot, "23-pfsense-added-phone")
+        assert one.box.config["rules"][1]["log"] and one.box.open == 0
+
+
+def test_an_opnsense_with_its_administrator_and_silent_rules(one):
+    one.box = OpnSense()
+    one.box.installed = True
+    with console() as g:
+        page = g.locator("#af-body")
+        choose(g, "opnsense")
+        g.select_option("#af-body [name=site]", SITE)
+        g.fill("#af-body [name=address]", GATE)
+        g.fill("#af-body [name=username]", ADMIN[0])
+        g.fill("#af-body [name=password]", ADMIN[1])
+        g.click("#af-body button[type=submit]")
+        g.click("[data-af=trust]")
+        g.uncheck("#af-body [name=traffic]")
+        g.click("#af-body button[type=submit]")
+        expect(page).to_contain_text("is added", timeout=30000)
+        expect(page).to_contain_text("Left as it is, as you chose")
+        assert one.box.rules["0a6e7a0c-0000-4000-8000-000000000001"]["log"] == "0"
+
+
+def test_device_changes_are_turned_on_from_here(one):
+    one.client.post("/settings/device-writes", json={"name": "ports", "enabled": False})
+    with console() as g:
+        page = g.locator("#af-body")
+        choose(g, "asa")
+        g.select_option("#af-body [name=site]", SITE)
+        expect(page).to_contain_text("Device changes are turned off")
+        shooter(g)("24-device-changes-off")
+        g.click("[data-af=ports]")
+        expect(g.locator("#af-body [name=username]")).to_be_visible()
+
+
+@pytest.mark.parametrize("used", [False, True])
+def test_a_unifi_console_sends_its_logs(one, monkeypatch, used):
+    sim = unifi_lab.Console()
+    if used:
+        sim.book.syslog |= {"enabled": True, "ip": "192.0.2.77"}
+
+    async def run_check(user, session, data, request, device=None, task=None):
+        account = (data.username, data.password.get_secret_value())
+        return await setup.run(data.address, account, task, sim.transport())
+
+    monkeypatch.setattr(unifi_logs.connection_checks, "run_check", run_check)
+    monkeypatch.setenv("MANAGEMENT_CIDRS", "192.0.2.0/24")
+    with console() as g:
+        shot = shooter(g)
+        g.evaluate("enroll(false,{platform:'unifi',hand:true,name:'console'})")
+        g.click("#save")
+        g.fill("#enroll [name=address]", GATE)
+        g.fill("#enroll [name=site]", SITE)
+        g.fill("#enroll [name=password]", unifi_lab.KEY)
+        g.click("#save")
+        expect(g.locator("#enroll-unifi-logs")).to_be_checked()
+        shot("25-unifi-review")
+        phone(g, shot, "25-unifi-review-phone")
+        g.click("#save")
+        if used:
+            expect(g.locator("#enroll-result")).to_contain_text("192.0.2.77")
+            shot("26-unifi-logs-in-use")
+            g.click("#save")
+        expect(g.locator("#enroll")).to_be_hidden()
+        expect(g.locator("#device-title")).to_contain_text("console")
+        assert sim.book.syslog["ip"] == ("192.0.2.77" if used else "192.0.2.5")
 
 
 def test_a_fortigate_with_an_api_key(net):

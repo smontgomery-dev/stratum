@@ -50,6 +50,7 @@ class Ask(BaseModel):
     enable: SecretStr = Field(default=SecretStr(""), max_length=128)  # Cisco ASA
     port: int | None = Field(default=None, ge=1, le=65535)
     pin: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    login: bool = False  # OPNsense: an administrator, not the two halves of an API key
     # Without a Stratum Relay: the address the firewall sees Stratum come from.
     source: IPv4Address | None = None
 
@@ -58,6 +59,7 @@ class Start(Ask):
     name: str = Field(pattern=r"^[\w.-]{1,64}$")
     approve: str = Field(pattern=r"^[0-9a-f]{64}$")
     quarantine: bool = False
+    traffic: bool = True  # turn on the logs of the rules
     # Add the firewall although SNMP does not answer yet.
     partial: bool = False
 
@@ -126,6 +128,7 @@ def _task(user, data, op):
         "syslog": None,
         "token": token,
         "secret": enable,
+        "login": data.login,
     }
     if relay:
         task["syslog"] = {"address": relay["address"], "port": relay["syslog"]["port"]}
@@ -214,7 +217,12 @@ async def start(user, session, data: Start, request, add):
     inventory. A long setup ends with "pending" and a ticket for finish()."""
     task = await asyncio.to_thread(_task, user, data, "apply")
     new = [setup._made(), setup._made()]
-    task |= {"approve": data.approve, "partial": data.partial, "new": new}
+    task |= {
+        "approve": data.approve,
+        "partial": data.partial,
+        "new": new,
+        "traffic": data.traffic,
+    }
     found = await _ask(user, session, data, request, task)
     sealed = found.pop("kept", None)
     if found.get("setup") is None:
@@ -228,6 +236,7 @@ async def start(user, session, data: Start, request, add):
         "job": found.pop("job", None),
         "lines": found["setup"],
         "partial": data.partial,
+        "traffic": data.traffic,
         "quarantine": data.quarantine,
     }
     if ticket["job"]:
@@ -239,7 +248,7 @@ async def finish(user, session, data: Finish, request, add):
     """Go on with a setup that start() left pending."""
     task = await asyncio.to_thread(_task, user, data, "finish")
     ticket = await asyncio.to_thread(_open, user, data, task)
-    task |= {k: ticket[k] for k in ("new", "job", "lines", "partial")}
+    task |= {k: ticket[k] for k in ("new", "job", "lines", "partial", "traffic")}
     task["kept"] = _kept(ticket["kept"])
     found = await _ask(user, session, data, request, task)
     sealed = found.pop("kept", None)

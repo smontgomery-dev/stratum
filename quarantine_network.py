@@ -136,16 +136,24 @@ def _firewall(user, uid):
     data = connection_checks.enrolled(user, uid)
     if data.platform not in MAKES:
         raise HTTPException(409, "Stratum does not set up the quarantine network on this make yet. The steps to do it by hand are on this page.")  # fmt: skip
-    with db.engine.connect() as c:
-        data.name = db.run(c, "SELECT name FROM devices WHERE id=:i", i=uid).scalar()
-        kept = db.run(c, "SELECT secret,host_key,port FROM firewall_accounts WHERE device=:d", d=uid).first()  # fmt: skip
     data.own = None
-    if data.platform == "watchguard" and kept:
-        # The account Stratum made for itself on the Firebox (watchguard_setup.py).
+    with db.engine.begin() as c:
+        data.name = db.run(c, "SELECT name FROM devices WHERE id=:i", i=uid).scalar()
+        if data.platform != "watchguard":
+            return data
+        # The account Stratum made for itself on the Firebox (watchguard_setup.py). The
+        # device is held for as long as the job can take, so that a scheduled change of
+        # that password does not cross it.
         import watchguard_setup
 
-        if account := watchguard_setup._open(kept.secret):
-            data.own = {"sign": list(account), "pin": kept.host_key, "port": kept.port}
+        try:
+            account = watchguard_setup.account(c, uid)
+        except HTTPException as problem:
+            if "being changed" in str(problem.detail):
+                raise
+            return data  # none: the administrator signs in
+        db.run(c, "UPDATE devices SET until_at=:u WHERE id=:i AND COALESCE(until_at,0)<:u", u=db.now() + LEASE, i=uid)  # fmt: skip
+        data.own = {"sign": [account["name"], account["password"]], "pin": account["pin"], "port": account["port"]}  # fmt: skip
     return data
 
 

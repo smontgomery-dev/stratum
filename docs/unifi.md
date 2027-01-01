@@ -35,6 +35,8 @@ The key acts with the permissions of the admin who created it. Stratum only send
 6. The first test reads the console's certificate **without sending the key** and shows its SHA-256 fingerprint. UniFi consoles use a self-signed certificate that names the console, not its IP, so no CA bundle can verify it. To confirm it, open `https://<console IP>` in a browser on the same network, view the certificate and compare its SHA-256 fingerprint. Then choose **Trust this certificate and test again**.
 7. The second test sends the key and shows the UniFi site and UniFi Network version. Save.
 
+**Send its logs to the Stratum Relay of this site** is ticked in the last step. Stratum then enters the Stratum Relay as the console's syslog server, with every kind of log, and takes them under **Security › Firewall logs**. UniFi has one syslog server: when another one is there it stays, and the page says so. The API key has to belong to an administrator who may change settings. This uses UniFi Network's own API (`get/setting` and `set/setting/rsyslogd`), which Ubiquiti does not document, so Stratum reads the setting back and restores the former one when it was not kept.
+
 From then on every connection checks that the console presents that exact certificate before anything is sent. If the console's certificate changes (factory reset, replacement, some upgrades), polls stop with **The console certificate changed**. Edit the console, run Test connection again and confirm the new fingerprint.
 
 Advanced: the UniFi site field stores the settings as `site;pin=<sha256>;port=<n>`. A console whose certificate the worker's `DEVICE_CA` bundle already verifies (including its IP) works without a pin.

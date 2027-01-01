@@ -273,6 +273,7 @@ def test_relative_assets(client, monkeypatch, tmp_path):
         "./quarantine.js",
         "./auto_quarantine.js",
         "./quarantine_network.js",
+        "./service_accounts.js",
         "./rotation.js",
         "./replacement.js",
         "./netsearch.js",

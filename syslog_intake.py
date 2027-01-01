@@ -1429,7 +1429,7 @@ def save_snmp(user, data: SnmpSettings):
             raise HTTPException(
                 409,
                 "The switches of this site are changing to new SNMP secrets. Finish that "
-                "under Configuration › Switch passwords first.",
+                "under Configuration › Device logins first.",
             )
         run(
             c,

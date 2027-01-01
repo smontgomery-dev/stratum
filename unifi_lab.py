@@ -150,6 +150,8 @@ class Book:
         self.number = 0
         self.read_only = False
         self.clients: list[dict] = []
+        # get/setting, as far as anything here looks at it (unifi_logs.py).
+        self.syslog: dict = {"key": "rsyslogd", "enabled": False, "ip": "", "port": 514}
 
     @staticmethod
     def ok(data):
@@ -278,6 +280,8 @@ class Book:
         """parts: what follows /api/s/{site}/, such as ["rest", "device", id]."""
         kind, name, uid = (*parts, "", "", "")[:3]
         if method == "GET":
+            if (kind, name) == ("get", "setting"):
+                return self.ok([{"key": "mgmt", "x_ssh_password": "lab"}, self.syslog])
             if (kind, name) == ("stat", "device"):
                 if not uid:
                     return self.ok([self.shown(d) for d in self.devices])
@@ -309,6 +313,9 @@ class Book:
                 if client["mac"] == body.get("mac"):
                     client["blocked"] = body.get("cmd") == "block-sta"
             return self.ok([])
+        if (kind, name, uid) == ("set", "setting", "rsyslogd"):
+            self.syslog = self.syslog | {k: v for k, v in body.items() if k not in self.ignore}  # fmt: skip
+            return self.ok([self.syslog])
         if kind != "rest":
             return self.refuse(404, "api.err.NotFound")
         if name == "device":

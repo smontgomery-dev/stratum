@@ -29,7 +29,7 @@ def net(client, monkeypatch):
     _, identity = paired(client)
     report(identity)
     box, say = Firebox(), SimpleNamespace(snmp=False, lost=False)
-    box.logs[1] = "192.0.2.77"
+    box.logs[1], box.plain = "192.0.2.77", True  # which number that is, is not said
 
     async def run_check(user, session, data, request, device=None, task=None):
         sign_in = (data.username, data.password.get_secret_value())
