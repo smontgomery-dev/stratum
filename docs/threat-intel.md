@@ -11,9 +11,9 @@ Stratum uses public threat intelligence in two places. Both are read-only, both 
 
 **Security › Threat intelligence** (`threat_feeds.js`, page id `threatintel`) has five parts.
 
-- **Numbers**: lists in use, entries by kind, strong matches of the last 7 days.
+- **Numbers**: lists in use, entries by kind, matches of the last 7 days that are findings.
 - **Look something up**: type an address, a domain, a web address or a file hash and see which lists hold it. Nothing leaves the server.
-- **Seen on your network**: every client, VPN sign-in and site address that touched a list in the last 7 days, strongest first. Strong matches are also findings under [Suspicious clients](suspicious-clients.md), where they can be marked as expected or quarantined.
+- **Seen on your network**: every client, VPN sign-in and site address that touched a list in the last 7 days, findings first. A match that is enough for a finding (see "What raises a finding") also shows under [Suspicious clients](suspicious-clients.md), where they can be marked as expected or quarantined.
 - **Sources**: every list with what it finds, how many entries it holds, its state, its last download and its terms. Platform administrators switch lists on and off, save keys and keep an allowlist.
 - **Every known source**: a directory of 163 sources and 111 MISP default feeds that were reviewed on 2026-12-26 (`threat_directory.json`). Each one is either read, or shows why not: it costs money, needs an account, its terms do not allow it, it would send your data to another company, or Stratum has nothing to compare it with.
 
@@ -25,7 +25,27 @@ A site with the plugin [Stratum Flare](flare.md) is also told about addresses th
 
 ## Lists
 
-`threat_sources.py` holds the catalog. *Weight* is the severity of an allowed connection to a listed entry. Lists of low weight only add context: they never raise a finding alone (`threat_feeds.alerting`).
+`threat_sources.py` holds the catalog. *Weight* is the severity of an allowed connection to a listed entry. Whether one match is a finding at all is a second matter, in the next section.
+
+## What raises a finding
+
+A list is one of three kinds (`threat_sources.proof`). The page shows the kind under each list.
+
+| Kind | Lists | One match |
+|---|---|---|
+| Finding alone | Spamhaus DROP and DROPv6, Feodo Tracker, SSL Blacklist servers and certificates, CERT Polska, URLhaus, ThreatFox, MalwareBazaar, C2IntelFeeds, OpenPhish, Stratum Flare, and VirusTotal when engines agree | is a finding. Somebody checked each entry. |
+| With a second list | HaGeZi domains, Phishing.Database domains and pages, Phishing Army, DigitalSide, Botvrij.eu, Threatview.io, Infoblox, CIRCL OSINT | is noted on the page. It becomes a finding when a second list of another publisher names the same address or name. |
+| Context only | Emerging Threats compromised hosts and block list, HaGeZi addresses, and every list of low weight (scanners, brute force sources, Tor exits, AbuseIPDB, OTX, Phishing.Database addresses) | is noted on the page and shown next to a finding. Never a finding, however many of them agree. |
+
+A connection from outside to a device here is judged more strictly: only a list of the first kind makes it a finding, because every open port is tried by listed addresses all day.
+
+Why: the wide collections are made by machines from reports and from each other. On 2027-01-01 the lists Stratum could read held 1,549,552 names that raised a finding alone, 1,517,618 of them on one wide collection only. 2,701 names of HaGeZi and 309 of Phishing.Database were among the million most used sites, among them `l.instagram.com`, `cdn.ampproject.org` and `nflxvideo.net`. Of the listed addresses, 12,721 of HaGeZi's 38,612 and 4,325 of Phishing.Database's 5,466 were in data centres, where the tenant changes, and most of DigitalSide's 21,669 were home connections. With the rule above 31,912 names and no address of these lists raise a finding by a match on wide collections.
+
+What did not change: the lists firewalls and DNS blocking read go by weight, so they block the same entries as before. Automatic quarantine acted only on lists of botnet servers and malware before, and those are all of the first kind. Stratum Flare's own list and levels are untouched.
+
+A platform administrator can have a finding for one wide collection again: **Keys and allowlist**, **Raise a finding for one wide collection too**. Lists of the third kind stay context.
+
+The free abuse.ch key adds ThreatFox and URLhaus, the two largest checked lists of malware servers. Without it, the lists that raise a finding alone are few.
 
 ### Free for anyone (on unless switched off)
 
@@ -95,7 +115,7 @@ In a trial on 2026-12-26 the 12 lists that the test machine could reach held 1,6
 
 - Only public addresses are kept. Private and reserved ranges, public resolvers such as 8.8.8.8, and networks wider than /8 (IPv4) or /19 (IPv6) are dropped.
 - A name is compared with its own entry and those of its parent domains, never with a bare ending such as `co.uk` or `github.io`. The Public Suffix List is shipped unchanged as `public_suffix_list.dat.gz` (MPL-2.0).
-- The own names of big providers (Google, Microsoft, GitHub, Dropbox, Discord and similar) never match. On hosting platforms the platform itself never matches, a customer's name under it can.
+- The own names of big providers (Google, Microsoft, GitHub, Dropbox, Discord, Instagram, Netflix and similar) never match. On hosting platforms the platform itself never matches, a customer's name under it can.
 - Majestic Million's top 10,000 sites: when a list names one of these sites as a whole, that entry is ignored. A longer name under the site, and an exact web address on it, still match. In the trial this removed 24 entries, among them `gravatar.com`, `telegra.ph`, `getpocket.com` and `securityaffairs.com`.
 - A web address from a MISP event or an OTX report stays a web address: its site is not flagged with it. Lists of malware and phishing pages (URLhaus, OpenPhish, DigitalSide) do flag the site, because firewall and DNS logs only show names. The three rules above keep that safe.
 - Platform administrators can add domains (subdomains included) and networks that never match.
@@ -127,8 +147,8 @@ The same page watches for domains that imitate a client's own. See [lookalike-do
 |---|---|
 | `threat_feeds.enabled()` | whether lists are on |
 | `match_ips(c, addresses)`, `match_domains(c, names)`, `match_urls(c, urls)`, `match_hashes(c, kind, values)` | `{value as given: [(feed, label), ...]}` for the listed ones. `kind` is `sha256`, `sha1`, `md5`, `cert` or `ja3` |
-| `describe(hits)` | `[{feed, name, category, severity, label}]`, strongest first |
-| `alerting(hits)` | True when at least one list is more than context |
+| `describe(hits)` | `[{feed, name, category, severity, label, proof}]`, strongest first. `proof` is `alone`, `second` or `context` |
+| `alerting(hits, inbound=False)` | True when the hits are enough for a finding: a list that counts alone, or two wide collections of different publishers. With `inbound`, only the first. Ask this, not the severity, before you alert or act |
 | `revision(c)` | a number that moves when any list or the allowlist changes |
 | `incident_events(c, tenant, since, until)` | findings for Incidents: `site, key, at, last, severity, title, text, ip, mac, page` |
 
@@ -144,7 +164,7 @@ File hashes and TLS fingerprints are stored and can be looked up, but nothing in
 | `GET /threat-intel/lookup?q=` | same | which lists hold one value |
 | `GET /threat-intel/directory` | same | every known source and why |
 | `POST /threat-intel/refresh` | administrators | queues a refresh (202). Lists read within the hour are left alone |
-| `POST /threat-intel/settings` | platform administrators | `use`, `disabled`, keys, `vt`, `allow_domains`, `allow_ips` |
+| `POST /threat-intel/settings` | platform administrators | `use`, `disabled`, keys, `vt`, `single`, `allow_domains`, `allow_ips` |
 
 The older `/suspicious/feeds` routes still work.
 
@@ -168,6 +188,8 @@ The credit line on the page names every publisher (`threat_sources.CREDIT`). The
 
 - Matching needs firewall syslog, flow records or the DHCP/DNS agent. A site with switches only gets no matches.
 - A listed address can host legitimate services too. Check before blocking; mark false positives as expected or add them to the allowlist.
+- The lists firewalls and DNS blocking read still hold the wide collections. Only the top 10,000 sites and the providers' own names are taken out, and that list of names is kept by hand: on 2027-01-01 `l.instagram.com`, `cdn.ampproject.org` and `nflxvideo.net` were added after one list called them phishing. Other much-used names may still be on a list. Add one to the allowlist when it is blocked by mistake.
+- The rule for findings was measured against the lists, not against a client's real traffic. Nobody has yet sent an example of a false alarm to compare it with.
 - Read from the Internet in the trial: Emerging Threats (2 lists), Phishing.Database (3), HaGeZi (2), DigitalSide, IPsum, Maltrail, Infoblox and the Majestic list. The other free lists were parsed from saved samples or documented formats, because the test machine could not reach their hosts.
 - Never run with a real key: the abuse.ch exports (the MalwareBazaar column order comes from its documentation), AbuseIPDB and OTX. The CIRCL feed was not reachable from the test machine; its reader is the one that read the Infoblox feed.
 - Matches are not stored. They are found again from the last 7 days of logs on each visit, so a match disappears when its log rows age out.
