@@ -1,5 +1,17 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.1",
+    "date": "2027-01-01",
+    "id": "40fed0a8e41a",
+    "features": [
+      "Stratum sets up the quarantine network of a site. One question, **Set up the quarantine network?**, under Security › Quarantine and at the end of Add firewall. Stratum adds the VLAN `stratum-quarantine-vlan`, a network in 172.16, DHCP and the policies to a FortiGate or WatchGuard Firebox, and then carries the VLAN to the switches.",
+      "A client in quarantine can still be reached with RDP, SSH, VNC and ping from your networks, and can reach ScreenConnect's cloud. Everything else is blocked and logged.",
+      "Everything Stratum adds is named `stratum-quarantine-…` and says \"Created by Stratum\". Nothing that exists is changed, a failed step is taken back, and Remove takes away only Stratum's parts.",
+      "Move to the quarantine VLAN is offered on a switch once it has the VLAN. Until then Stratum says so and offers Shut the port."
+    ],
+    "fixes": []
+  },
+  {
     "version": "2026.12.31.3",
     "date": "2026-12-31",
     "id": "5a9a7148a219",

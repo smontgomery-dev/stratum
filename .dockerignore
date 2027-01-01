@@ -53,6 +53,7 @@
 !wifi_health.js
 !quarantine.js
 !auto_quarantine.js
+!quarantine_network.js
 !replacement.js
 !netsearch.js
 !impact.js

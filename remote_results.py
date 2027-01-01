@@ -58,6 +58,7 @@ class SetupLine(Record):
         *("account", "policy"),  # watchguard_setup.py
         *("plugin", "traffic"),  # firewall_makes.py
         *("tunnel", "routes", "nat", "limit"),  # site_vpn_side.py
+        *("vlan", "dhcp", "remote", "block"),  # quarantine_network_side.py
     ]
     state: Literal["ready", "change", "choose", "done", "fail", "skip"]
     detail: str = Field(max_length=500)
@@ -111,6 +112,37 @@ class Vpn(Record):
     )
 
 
+class QnetLink(Record):
+    """An interface of a firewall that may carry the quarantine VLAN, or why not."""
+
+    name: Named
+    network: str = Field(max_length=18)
+    wan: bool
+    fit: str = Field(max_length=300)
+    tagged: bool
+    vlan: int | None = Field(default=None, ge=1, le=4094)
+
+
+class QnetWay(Record):
+    to: str = Field(max_length=18)
+    link: Named
+
+
+class Qnet(Record):
+    """What a firewall has where the quarantine network goes (quarantine_network_side.py)."""
+
+    links: list[QnetLink] = Field(max_length=300)
+    routes: list[Annotated[str, Field(max_length=18)]] = Field(max_length=300)
+    ways: list[QnetWay] = Field(max_length=300)
+    vlans: list[Annotated[int, Field(ge=1, le=4094)]] = Field(max_length=300)
+    dns: list[Annotated[str, Field(max_length=15)]] = Field(max_length=2)
+    present: bool
+    vlan: int | None = Field(default=None, ge=1, le=4094)
+    subnet: str | None = Field(default=None, max_length=18)
+    link: Named | None = None
+    typed: bool
+
+
 class Check(Identity):
     """A connection test result. UniFi adds the console certificate fingerprint."""
 
@@ -121,6 +153,7 @@ class Check(Identity):
     kept: str | None = Field(default=None, max_length=4000)
     places: list[Place] | None = Field(default=None, max_length=10)
     vpn: Vpn | None = None
+    qnet: Qnet | None = None
     left: bool | None = None  # something may still be on the firewall
 
 

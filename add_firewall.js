@@ -174,7 +174,7 @@ const addFirewall = (() => {
       ${snmp.state==='done' ? row('ok','check','SNMP',snmp.detail) : row('fail','warning','SNMP',snmp.detail)}
       ${logs.state==='skip' ? row('skip','dots','Logs',logs.detail) : state.heard ? row('ok','check','Logs','Logs are arriving.') : logs.state==='fail' ? row('fail','warning','Logs',logs.detail) : row('wait','sync','Logs','Set up. The first message comes within a few minutes.')}
       ${saved?.state==='fail' ? row('fail','warning','Save',saved.detail) : ''}
-      ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}</ul>
+      ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}${state.qnet ? row('skip','dots','Quarantine network','A VLAN for clients you cut off, which you can still reach. Stratum adds it to this firewall and your switches.','<button type="button" data-af="qnet">Set up</button>') : ''}</ul>
       ${make().after ? `<p class="uh-hint">${icon('guide')}<span>${make().after}</span></p>` : ''}
       ${byKey() && state.make==='fortigate' ? `<details class="fg-less"><summary>Give the key fewer rights now</summary><p>The setup's Read/Write on System, Network and Log &amp; Report is no longer needed. Paste this on the FortiGate:</p>
         <pre tabindex="0"><code>${e(less())}</code></pre></details>` : ''}
@@ -336,6 +336,8 @@ end`;
     draw(true);
     if (found.setup.find(x=>x.part==='syslog').state!=='skip') listen();
     sync();
+    // Offered once per site, on the makes Stratum can set it up on (quarantine_network.js).
+    if (quarantineNetwork.knows(state.make)) api('quarantine-network?site='+encodeURIComponent(state.site)).then(q=>{ if (state?.step===2 && !q.network && !q.why && q.firewalls.some(f=>f.id===state.uid && f.able)) { state.qnet = true; draw() } }).catch(()=>{});
   }
   // The first log line, for as long as the dialog is open.
   function listen() {
@@ -369,6 +371,7 @@ end`;
       if (await send('settings/device-writes',{name:'quarantine',enabled:true},'Turning it on…',15)) state.info.quarantine.on = true;
       return state && draw();
     }
+    if (name==='qnet') { const {site,uid} = state; return close(()=>quarantineNetwork.open({site, device:uid})) }
     if (name==='finish') { const uid = state.uid; return close(async()=>{ $('site').value=''; navigate('devices'); await sync(); if (devices.some(d=>d.id===uid)) inspect(uid) }) }
   }
 

@@ -321,7 +321,8 @@ const quarantineView = (() => {
     root.innerHTML = `<div class="ipam quarantine-page">${adviceView.slot('open')}<section class="panel"><div class="panel-title"><h2>${objectIcon('quarantine')} In quarantine${data.open.length ? ` · ${formatCount(data.open.length)}` : ''}</h2><button type="button" data-q-go="site-clients">${icon('plus')}Choose a client</button></div>
         ${data.open.length ? `<div class="q-cards">${data.open.map(card).join('')}</div>` : empty('shield','No client is in quarantine','Choose Quarantine on a client in Network › Clients.')}
         ${off.length ? `<p class="wclient-meta">${off.map(esc).join(' ')} ${platformAdmin ? '<button type="button" class="link" data-q-writes>Open Device writes</button>' : 'A platform administrator can change this under Settings › Device writes.'}</p>` : ''}</section>
-      <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">One per site. Give it no route to the rest of the network: your firewall decides what it can reach.</p>
+      <div id="qn-panel"></div>
+      <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">One per site. Stratum fills it in when it sets up the quarantine network below. Set by hand, give it no route to the rest of the network: your firewall decides what it can reach.</p>
         ${table(['Site','VLAN','Set by',''],data.sites.map((s,i)=>[esc(s.site),s.vlan ? `VLAN ${s.vlan}` : '<span class="muted">Not set</span>',esc(s.vlan ? s.actor : '—'),`<button type="button" data-q-vlan="${i}">${s.vlan ? 'Change' : 'Set'}</button>`]))}</section>
       ${adviceView.settings(advice)}
       ${data.past.length ? `<section class="panel"><div class="panel-title"><h2>Ended</h2></div>${table(['Client','Where',...(site ? [] : ['Site']),'What','Started','Ended','By'],rows.map(q=>[
@@ -330,6 +331,7 @@ const quarantineView = (() => {
         esc(q.released_by==='timer' ? 'Its timer' : q.released_by || q.actor)]))}${data.past.length>rows.length ? `<p class="wclient-meta"><button type="button" class="link" data-q-past>Show all ${formatCount(data.past.length)}</button></p>` : ''}</section>` : ''}</div>`;
     adviceView.mount();
     adviceView.wireSettings(root,advice,again);
+    quarantineNetwork.panel($('qn-panel'),site,again);
     wire(root,data.open,again);
     const on = (query,run) => root.querySelectorAll(query).forEach(b=>b.onclick=()=>run(b));
     on('[data-q-client]',b=>{ const q = [...data.open,...data.past].find(x=>x.id===b.dataset.qClient); clientDetail.openFor({site:q.site,mac:q.mac,ip:q.ip,name:q.name}) });

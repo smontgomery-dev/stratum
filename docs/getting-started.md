@@ -9,6 +9,7 @@
 | Set up Stratum Relays (optional) | A Stratum Relay has paired |
 | Add your first device | A device has answered a poll |
 | Turn on alerts (optional) | A rule delivers: by webhook or Teams, or by email with a working mailbox and at least one recipient |
+| Set up the quarantine network (optional) | A site has the [quarantine network](quarantine-network.md) Stratum makes on its firewall |
 | Back up configurations (optional) | A device has a backup schedule or a stored version |
 | Receive device logs (optional) | A syslog message or trap arrived |
 | Add your team (optional) | Someone else has access to the organization |

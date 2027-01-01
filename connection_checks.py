@@ -28,7 +28,7 @@ WAIT_FOR_WORKER = 7
 
 
 def lifetime(task):
-    if task and task["op"].startswith(("watchguard-", "firewall-", "vpn-")):
+    if task and task["op"].startswith(("watchguard-", "firewall-", "vpn-", "qnet-")):
         return SETUP_LIFETIME + 20  # several sessions (SECONDS of those modules)
     return SETUP_LIFETIME if task else LIFETIME
 

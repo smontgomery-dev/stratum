@@ -142,6 +142,7 @@ import port_config
 import port_mirror
 import profile_pictures
 import quarantine
+import quarantine_network
 import radius_auth
 import radius_journal
 import read_api
@@ -763,6 +764,13 @@ def replacement_script():
 def auto_quarantine_script():
     return FileResponse(
         ASSETS / "auto_quarantine.js", media_type="application/javascript"
+    )
+
+
+@app.get("/quarantine_network.js", include_in_schema=False)
+def quarantine_network_script():
+    return FileResponse(
+        ASSETS / "quarantine_network.js", media_type="application/javascript"
     )
 
 
@@ -7147,6 +7155,56 @@ def authentication_server_remove(uid: str, user: ScopedUser):
 @app.get("/vpn/tunnels")
 def vpn_tunnel_list(user: ScopedUser, site: str = ""):
     return vpn_tunnels.listing(user, site)
+
+
+@app.get("/quarantine-network")
+def quarantine_network_status(user: ScopedUser, site: str):
+    """The quarantine network of a site, and how far its switches are."""
+    return quarantine_network.status(user, site)
+
+
+@app.post("/quarantine-network/plan")
+async def quarantine_network_plan(
+    data: quarantine_network.Ask, user: ScopedUser, request: Request
+):
+    """What Stratum would add to the firewall. Writes nothing."""
+    return await quarantine_network.plan(
+        user, token(security.cookie(request, "session")), request, data
+    )
+
+
+@app.post("/quarantine-network")
+async def quarantine_network_create(
+    data: quarantine_network.Ask, user: ScopedUser, request: Request
+):
+    """Add the quarantine network that was reviewed to the firewall."""
+    return await quarantine_network.create(
+        user, token(security.cookie(request, "session")), request, data
+    )
+
+
+@app.post("/quarantine-network/check")
+async def quarantine_network_check(
+    data: quarantine_network.Site, user: ScopedUser, request: Request
+):
+    return await quarantine_network.check(
+        user, token(security.cookie(request, "session")), request, data
+    )
+
+
+@app.post("/quarantine-network/remove")
+async def quarantine_network_remove(
+    data: quarantine_network.Site, user: ScopedUser, request: Request
+):
+    return await quarantine_network.remove(
+        user, token(security.cookie(request, "session")), request, data
+    )
+
+
+@app.post("/quarantine-network/switches")
+def quarantine_network_switches(data: quarantine_network.Switches, user: ScopedUser):
+    """Start carrying the VLAN to switches, or go on with it."""
+    return quarantine_network.switches(user, data)
 
 
 @app.get("/site-vpn")
