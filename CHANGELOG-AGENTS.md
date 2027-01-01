@@ -72,6 +72,16 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Nothing here ran on a real firewall. pfSense runs fixed PHP scripts on its Command Prompt page; the scripts ran in PHP against stand-ins for pfSense's functions, not on pfSense. UniFi's `rsyslogd` setting is not documented by Ubiquiti. Still with a person: turning on the API of a Sophos, the SNMP rule and connection logs of a Check Point (its management server), Firepower, SonicWall and Barracuda, old-style rules of OPNsense, and comparing the certificate or SSH key.
 - Next — Sam's M470 (Fireware 12.12.6): read the last step for what the Firebox says about syslog. Then SonicWall, when its CLI reference can be read.
 
+## 2027-01-01 · Claude · A Troubleshooting section in the menu
+
+- Branch `claude/troubleshooting-menu` · base `027be0e` (main) · tip is the commit adding this entry. Asked for by Sam on 2027-01-01. Not merged.
+- Feature — The menu has a Troubleshooting section with ping and traceroute, speed test, cables and optics, packet capture, call quality, syslog and traps, and the system log. These pages moved there from Operations, Network and Administration. Links to them still work.
+- How — Seven buttons moved in `index.html` into `data-more="troubleshooting"`. Page ids, rights and pages are unchanged. Texts that name the way to a page say Troubleshooting now, in the console, the guides and comments.
+- API and data: none. Migrations: none.
+- Checks — `tests/menu.cjs`, `tests/tenancy.cjs`, and pytest `test_app.py test_deploy.py test_release_notes.py test_call_quality.py test_history.py`, `outer_build.py check`. Whole suite not run: Python changes are only texts.
+- Watch — Security pages stay in Security, firewall logs included: Sam asked to leave that section as it is.
+- Next — Merge after the security update.
+
 ## 2026-12-31 · Claude · Less text in the console
 
 - Branch `claude/less-wordy-gui` · base `a223469` (main) · tip is the commit adding this entry. Sam asked to clean up the GUI and its wordiness.

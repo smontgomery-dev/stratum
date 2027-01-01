@@ -215,7 +215,7 @@ KINDS = {
     ),
     "calls": Kind(
         title="Call quality",
-        text="Network › Call quality: who was on a voice or video call, when, and how well each minute went. Never what was said.",
+        text="Troubleshooting › Call quality: who was on a voice or video call, when, and how well each minute went. Never what was said.",
         tables=(("calls", "last_at", 0),),
         compact=30,
         roomy=90,

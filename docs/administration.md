@@ -70,7 +70,7 @@ A platform administrator, an administrator with Full organization access and an 
 
 ### The menu
 
-The menu has eight sections: Overview, Network, Wireless, Security, Authentication, Operations, Configuration and Administration. All of them start closed. Click a section to open it. An open section shows all its pages: there are no submenus. What you open stays open in that browser tab, also after a reload, until you log out.
+The menu has ten sections: Overview, Relays, Network, Wireless, Security, Authentication, Troubleshooting, Operations, Configuration and Administration. All of them start closed. Click a section to open it. An open section shows all its pages: there are no submenus. **Troubleshooting** holds the tools for finding a fault: ping and traceroute, speed test, cables and optics, packet capture, call quality, syslog and traps, and the system log. What you open stays open in that browser tab, also after a reload, until you log out.
 
 A closed section is highlighted when it holds the page you are on. It also shows how many problems its pages count, or the Health dot, so nothing is missed while it is closed. **Search** (Ctrl+K) finds any page and names its section. You only see sections and pages your role may open.
 

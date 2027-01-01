@@ -47,7 +47,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [site-documentation.md](site-documentation.md) — Site settings › Site documentation: one PDF of a site with its diagram, devices, cables, VLANs, IP ranges and ports, without secrets.
 - [site-map.md](site-map.md) — Network-wide: site map with health, where sites are placed, and each site's WAN address and connection stability.
 - [internet.md](internet.md) — Network › Internet and Overview › Outages: pings every second, uptime, jitter, loss, the provider, and power, internet and weather outages around each site.
-- [troubleshooting.md](troubleshooting.md) — Operations › Speed test: download, upload and latency of a site's internet connection, run by its Stratum Relay.
+- [troubleshooting.md](troubleshooting.md) — Troubleshooting › Speed test: download, upload and latency of a site's internet connection, run by its Stratum Relay.
 - [syslog.md](syslog.md) — syslog and SNMPv3 traps.
 - [authentication.md](authentication.md) — Authentication: who is signed in where (802.1X, MAC sign-ins, RADIUS accounting), why sign-ins fail, the RADIUS log, user timelines, RADIUS server health and certificate expiry, with setup per RADIUS server.
 - [firewall-config.md](firewall-config.md) — change a firewall from Stratum, and open its own web page through it.
@@ -79,7 +79,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [system-backups.md](system-backups.md) — backups of Stratum itself: encrypted copies off the server, the restore check, bringing Stratum back on a new server.
 - [config-backups.md](config-backups.md) — configuration backups: schedules by site, versions, comparison, restore plans.
 - [compliance.md](compliance.md) — baselines for configurations, drift, exceptions and alerts.
-- [cable-health.md](cable-health.md) — Operations › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
+- [cable-health.md](cable-health.md) — Troubleshooting › Cables and optics: ports with damaged frames, wrong speeds or weakening light, the rules and what each platform reports.
 - [ping-test.md](ping-test.md) — ping a device from a Stratum Relay, or trace the way to it, and read the result.
 - [site-scanning.md](site-scanning.md) — exposure scan: what a site has open to the internet, devices and weak spots on its network, new devices, schedule and alerts.
 - [packet-capture.md](packet-capture.md) — capture packets on a Stratum Relay's network card or a Catalyst port and download the pcap.
@@ -87,7 +87,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [detection-test.md](detection-test.md) — Try the whole chain from the firewall's log to an alert, and what each page needs.
 - [dns-lookups.md](dns-lookups.md) — Security › DNS lookups: which client asked the Windows DNS server for which name, and names on a threat list.
 - [decoys.md](decoys.md) — Stratum Deception, a plugin: a fake file share, sign-in page and Telnet beside a site's Stratum Relay that nobody has a reason to touch, what a contact means and why it is no way in.
-- [call-quality.md](call-quality.md) — Network › Call quality: which voice and video calls were bad, and whether the Wi-Fi, a switch or the internet caused it.
+- [call-quality.md](call-quality.md) — Troubleshooting › Call quality: which voice and video calls were bad, and whether the Wi-Fi, a switch or the internet caused it.
 - [intake.md](intake.md) — the plugin Stratum Intake: everything that reads a copy of a site's traffic (port mirror), what works without it, and what an update does.
 - [decrypted-traffic.md](decrypted-traffic.md) — read the decrypted traffic mirror of a FortiGate or Palo Alto: sites, clients and findings, never contents.
 - [device-testing.md](device-testing.md) — test Stratum against a real device, what is kept, the lab checklist and replaying captures.
