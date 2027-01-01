@@ -600,13 +600,18 @@ Two findings look deliberate rather than accidental. The rest are most likely do
           ['dc1-leaf-04','route_flap','OSPF 192.0.2.4','critical','5 changes in 30 minutes','syslog',30000,28800,27000,5],
           ['north-sw-01','mac_flap','VLAN 120: Gi1/0/9 and Gi1/0/10','warning','MAC ••:••:••:3c:91:0e','syslog',700,120,null,0],
           ['north-cx-01','link_down','1/1/49','critical',null,'poll',1200,1200,null,1]
-        ].filter(([name])=>byName[name]).map(([name,kind,subject,severity,detail,source,opened,seen,closed,changes],i)=>({
+        ].map((row,i)=>[i,...row]).filter(([,name])=>byName[name]).map(([i,name,kind,subject,severity,detail,source,opened,seen,closed,changes])=>({
           id:'issue-'+i,device:byName[name].id,device_name:name,site:byName[name].site,platform:byName[name].platform,kind,subject,severity,
           detail,source,opened:end-opened,seen:end-seen,closed:closed==null?null:end-closed,changes}));
         if (route.startsWith('issues/')) {
           const issue=raised.find(i=>i.id===route.split('/')[1]);
           if (!issue) throw Error('Issue unavailable');
-          return {changes:Array.from({length:Math.max(issue.changes,1)},(_,k)=>({state:k%2?'up':'down',stamp:issue.seen-k*240,source:issue.source}))};
+          return {changes:Array.from({length:Math.max(issue.changes,1)},(_,k)=>({state:k%2?'up':'down',stamp:issue.seen-k*240,source:issue.source})),
+            messages:issue.source==='syslog' ? [{stamp:issue.opened,...({neighbor_down:{tag:'BGP-5-ADJCHANGE',message:'neighbor 192.0.2.5 Down BGP Notification received, hold time expired'},
+              hardware:{tag:issue.detail,message:issue.subject==='Temperature' ? 'Inlet temperature is above the minor threshold' : issue.subject+' failed or shut down'},
+              err_disabled:{tag:'PM-4-ERR_DISABLE',message:'bpduguard error detected on '+issue.subject+', putting it in err-disable state'},
+              mac_flap:{tag:'SW_MATM-4-MACFLAP_NOTIF',message:'Host is flapping between two ports in '+issue.subject},
+              port_flap:{tag:'LINK-3-UPDOWN',message:'Interface '+issue.subject+', changed state to down'}}[issue.kind] || {tag:'',message:issue.detail||''})}] : []};
         }
         const hours=Number(params.get('hours'))||24;
         const listed=raised.filter(i=>i.closed==null||i.closed>=end-hours*3600);

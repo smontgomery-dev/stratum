@@ -93,6 +93,18 @@ Shared log for every agent (Codex, ChatGPT, Claude). Rules and pickup steps are 
 - Watch — Security pages stay in Security, firewall logs included: Sam asked to leave that section as it is.
 - Next — Merge after the security update.
 
+## 2027-01-01 · Claude · Pulse opens its errors, and no site name on every row
+
+- Branch `claude/hide-site-label` · base `027be0e` (main) · tip is the commit adding this entry. Sam asked for both with screenshots on 2027-01-01.
+- Feature — Click Links and ports, Routing, Hardware or Unreachable at the top of Stratum Pulse to see what is wrong: the device, the port or neighbor, since when, and the message the device sent. Clicking an issue in the list shows the same.
+- Feature — The top of Stratum Pulse shows only the counts.
+- Fix — Lists of one site no longer repeat the site's name on every row, such as Interfaces, Devices, Access points and Backups. Lists that hold several sites still show it.
+- How — `severalSites()` in `app.js` says whether rows need a site: use it in new lists. `issues.said` finds the syslog messages and traps of the device about the subject of an issue, from ten minutes before it opened.
+- API and data — `GET /issues/{uid}` also answers `messages` (at most five; viewers see user names masked). Migrations: none. No signed file changed.
+- Checks — Full SQLite suite: 4,780 passed, 43 skipped, 0 failed. 17 browser tests in Chromium passed, `tests/pulse.cjs` is new. Merges into `claude/release-0101a` 2f6f4c6 without a conflict, and `tests/pulse.cjs` passes there. Not run: PostgreSQL, Docker images.
+- Watch — An issue that only polling saw has no message from the device, and the window says so.
+- Next — Release to main after the security update.
+
 ## 2026-12-31 · Claude · Less text in the console
 
 - Branch `claude/less-wordy-gui` · base `a223469` (main) · tip is the commit adding this entry. Sam asked to clean up the GUI and its wordiness.

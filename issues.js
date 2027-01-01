@@ -49,26 +49,61 @@ const issuesView = (() => {
     }
     if (page==='monitoring') draw();
   }
-  function tile(label,value,tone='',hint='') {
-    return `<div class="health-metric ${tone}"><span>${label}</span><strong>${value==null ? '—' : formatCount(value)}</strong>${hint ? `<small>${escapeText(hint)}</small>` : ''}</div>`;
+  const labels = {links:'Links and ports',routing:'Routing',hardware:'Hardware',devices:'Unreachable',power:'UPS power'};
+  // A count opens its issues. Zero has nothing to open.
+  function tile(key,value,tone) {
+    const inside = `<span>${labels[key]}</span><strong>${formatCount(value)}</strong>`;
+    return value ? `<button type="button" class="health-metric ${tone}" data-show="${key}" title="Show what is wrong">${inside}</button>` :
+      `<div class="health-metric">${inside}</div>`;
+  }
+  const portKinds = ['link_down','port_flap','err_disabled','cable_errors','link_slow','optic_weak'];
+  const portOf = i => portKinds.includes(i.kind) ? ` data-interface="${escapeText(i.subject)}"` : '';
+  // What is wrong, on which device, since when, and what the switch said about it.
+  function show(title,list) {
+    const form = opUI.panel(title,`<div class="issue-errors">${list.map(i=>`<details data-error="${escapeText(i.id)}" ${list.length<4 ? 'open' : ''}>
+        <summary><span class="health-dot ${i.closed!=null ? 'online' : i.severity==='critical' ? 'error' : 'partial'}"></span><b>${escapeText((kinds[i.kind] || [i.title || i.kind])[0])}</b>${i.subject ? ` <code>${escapeText(i.subject)}</code>` : ''}</summary>
+        <p><button type="button" class="link" data-to="${escapeText(i.device)}"${portOf(i)}>${escapeText(i.device_name)}</button>${severalSites() ? ' · '+escapeText(i.site) : ''} · ${i.closed!=null ? `${date(i.opened)} to ${date(i.closed)}` : `since ${date(i.opened)}`}</p>
+        ${i.detail ? `<p data-detail>${escapeText(i.detail)}</p>` : ''}
+        <div data-said></div></details>`).join('')}</div>`);
+    form.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{
+      if (!devices.some(d=>d.id===b.dataset.to)) return;
+      $('guide').close();
+      inspect(b.dataset.to,b.dataset.interface || undefined);
+    });
+    form.querySelectorAll('[data-error]').forEach(d=>{
+      const load = async () => {
+        if (!d.open || d.dataset.read) return;
+        d.dataset.read = '1';
+        const box = d.querySelector('[data-said]');
+        try {
+          const {messages=[]} = await api('issues/'+encodeURIComponent(d.dataset.error));
+          // The detail of a syslog issue is often the message itself.
+          const detail = d.querySelector('[data-detail]');
+          if (detail && messages.some(m=>((m.tag || '')+m.message).includes(detail.textContent.slice(0,60)))) detail.remove();
+          box.innerHTML = messages.length ? messages.map(m=>`<div><small>${date(m.stamp)}</small><code>${escapeText((m.tag ? m.tag+': ' : '')+m.message)}</code></div>`).join('') :
+            '<p class="muted">Seen by polling. The device sent no message about it.</p>';
+        } catch (e) { delete d.dataset.read; box.innerHTML = `<p role="alert">${escapeText(e.message)}</p>` }
+      };
+      d.addEventListener('toggle',load);
+      load();
+    });
   }
   function issueRow(i) {
     const [title,glyph] = kinds[i.kind] || [i.title || i.kind,'warning'];
     const ended = i.closed != null;
     const tone = ended ? 'ended' : i.severity;
-    const port = ['link_down','port_flap','err_disabled','cable_errors','link_slow','optic_weak'].includes(i.kind) ? ` data-interface="${escapeText(i.subject)}"` : '';
     const when = ended ? `Ended ${ago(i.closed)} ago` : i.opened===i.seen ? `Since ${ago(i.opened)} ago` : `Since ${ago(i.opened)} ago · last ${ago(i.seen)} ago`;
     const extra = i.detail || (i.changes > 1 ? `${formatCount(i.changes)} changes` : '');
     const open = state.open===i.id;
-    return `<li class="issue ${tone}">
+    return `<li class="issue ${tone}${severalSites() ? '' : ' one-site'}">
       <span class="health-dot" aria-hidden="true"></span>
       <div class="issue-main">
-        <b>${alertArt(ended ? glyph : i.severity==='critical' && glyph==='warning' ? 'critical' : glyph)}<span>${escapeText(title)}</span>${i.subject ? `<code>${escapeText(i.subject)}</code>` : ''}</b>
+        <b>${alertArt(ended ? glyph : i.severity==='critical' && glyph==='warning' ? 'critical' : glyph)}<button type="button" class="issue-title" data-issue="${escapeText(i.id)}" title="Show what is wrong">${escapeText(title)}</button>${i.subject ? `<code>${escapeText(i.subject)}</code>` : ''}</b>
         <small>${escapeText(when)}${extra ? ' · '+escapeText(extra) : ''} · <button class="link" data-before="${i.opened}" data-at="${escapeText(i.site)}">What changed before</button></small>
         ${open ? `<ol class="issue-changes" data-for="${escapeText(i.id)}"><li>Loading changes…</li></ol>` : ''}
       </div>
-      <button class="issue-device" data-device="${escapeText(i.device)}"${port} title="Open ${escapeText(i.device_name)}">${icon('switch')}<span>${escapeText(i.device_name)}</span></button>
-      <small class="issue-site">${escapeText(i.site)}</small>
+      <button class="issue-device" data-device="${escapeText(i.device)}"${portOf(i)} title="Open ${escapeText(i.device_name)}">${icon('switch')}<span>${escapeText(i.device_name)}</span></button>
+      ${severalSites() ? `<small class="issue-site">${escapeText(i.site)}</small>` : ''}
       <span class="badge ${ended ? 'online' : i.severity==='critical' ? 'error' : 'partial'}">${ended ? 'Ended' : i.severity==='critical' ? 'Critical' : 'Warning'}</span>
       <span class="issue-source" title="${i.source==='syslog' ? 'Reported by the switch over syslog' : 'Seen by comparing polls'}">${i.source==='syslog' ? 'Syslog' : 'Poll'}</span>
       ${['port_flap','route_flap','link_down','neighbor_down'].includes(i.kind) ? `<button class="link" data-changes="${escapeText(i.id)}" aria-expanded="${open}">${open ? 'Hide changes' : 'Changes'}</button>` : '<span></span>'}
@@ -88,7 +123,7 @@ const issuesView = (() => {
       <div class="talker-who"><b>${icon(glyph)}<span>${escapeText(name)}</span>${c.kind==='shared' ? '<em>Shared port</em>' : ''}</b>
         <small>${escapeText(ids || '—')}</small></div>
       <button class="talker-where" data-device="${escapeText(c.device)}"${c.kind!=='wireless' && c.port ? ` data-interface="${escapeText(c.port)}"` : ''}>
-        <span>${escapeText(c.device_name)}</span><small>${escapeText(where || c.site)}</small></button>
+        <span>${escapeText(c.device_name)}</span><small>${escapeText(where || (severalSites() ? c.site : ''))}</small></button>
       <div class="talker-volume" title="${escapeText(`Download ${bytes(c.tx)}, upload ${bytes(c.rx)}`)}">
         <strong>${bytes(total)}</strong>
         <span class="talker-bar" aria-hidden="true"><i style="width:${width}%"></i></span>
@@ -111,10 +146,8 @@ const issuesView = (() => {
     if (state.group) list = list.filter(i=>groups[state.group].includes(i.kind));
     const count = k => groups[k].reduce((n,kind)=>n+(s.kinds[kind]||0),0);
     const tone = s.critical ? 'error' : s.warning ? 'partial' : 'online';
-    const headline = s.critical ? `${formatCount(s.critical)} critical issue${s.critical===1?'':'s'} need attention` :
-      s.warning ? `${formatCount(s.warning)} warning${s.warning===1?'':'s'} to review` : 'No active issues';
-    const detail = s.active ? `On ${formatCount(s.devices)} device${s.devices===1?'':'s'}${$('site').value ? ' at '+escapeText($('site').value) : ''}.` :
-      'No flaps, outages or hardware faults in this view.';
+    const headline = s.critical ? `${formatCount(s.critical)} critical issue${s.critical===1?'':'s'}` :
+      s.warning ? `${formatCount(s.warning)} warning${s.warning===1?'':'s'}` : 'No active issues';
     const chip = (key,label) => `<button data-group="${key}" aria-pressed="${state.group===key}">${label} <small>${formatCount(key ? count(key) : s.active)}</small></button>`;
     const ranges = [['active','Active'],['day','24 hours'],['week','7 days'],['month','30 days'],['quarter','90 days'],['year','1 year']].map(([k,l])=>
       `<button data-range="${k}" aria-pressed="${state.range===k}">${l}</button>`).join('');
@@ -125,17 +158,16 @@ const issuesView = (() => {
       'No syslog yet. Hardware faults and short flaps need switches to send syslog to the Stratum Relay.';
     view.innerHTML = `${adviceView.slot()}<div class="panel issue-summary ${tone}">
         <div class="health-state"><span class="health-pulse" aria-hidden="true"></span>
-          <div><small>Issues${$('site').value ? ' · '+escapeText($('site').value) : ''}</small><strong>${headline}</strong><p>${detail}</p></div></div>
+          <div><strong>${headline}</strong></div></div>
         <div class="health-metrics issue-metrics">
-          ${tile('Links and ports',count('links'),count('links') ? 'partial' : '','Flaps, links down, error-disabled')}
-          ${tile('Routing',count('routing'),count('routing') ? 'error' : '','Neighbors down or flapping')}
-          ${tile('Hardware',count('hardware'),count('hardware') ? 'error' : '','Fans, power, temperature, modules')}
-          ${tile('Unreachable',count('devices'),count('devices') ? 'error' : '','Devices failing to poll')}
+          ${tile('links',count('links'),'partial')}
+          ${['routing','hardware','devices'].map(k=>tile(k,count(k),'error')).join('')}
+          ${count('power') ? tile('power',count('power'),'error') : ''}
         </div></div>
       <div class="monitoring-grid">
         <section class="panel issues-panel" aria-label="Issues">
           <div class="panel-title"><h2>Issues</h2><div class="segmented" role="group" aria-label="Time range">${ranges}</div></div>
-          <div class="issue-filters" role="group" aria-label="Issue type">${chip('','All')}${chip('links','Links and ports')}${chip('routing','Routing')}${chip('hardware','Hardware')}${chip('devices','Unreachable')}${chip('power','UPS power')}</div>
+          <div class="issue-filters" role="group" aria-label="Issue type">${chip('','All')}${chip('links',labels.links)}${chip('routing',labels.routing)}${chip('hardware',labels.hardware)}${chip('devices',labels.devices)}${chip('power',labels.power)}</div>
           ${list.length ? `<ul class="issue-list">${list.map(issueRow).join('')}</ul>` : emptyIssues}
           <p class="view-note issue-note">${icon('shield')}<span>Flapping: ${formatCount(data.changes)} state changes within ${Math.round(data.window/60)} minutes. ${escapeText(syslogHint)}</span></p>
         </section>
@@ -165,6 +197,8 @@ const issuesView = (() => {
   $('monitoring-view').addEventListener('click',e=>{
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.show) { show(labels[b.dataset.show],state.issues.issues.filter(i=>i.closed==null && groups[b.dataset.show].includes(i.kind))); return }
+    if (b.dataset.issue) { const i = state.issues.issues.find(x=>x.id===b.dataset.issue); if (i) show((kinds[i.kind] || [i.title || i.kind])[0],[i]); return }
     if (b.dataset.range) { state.range = b.dataset.range; load(true); draw(); return }
     if (b.dataset.group !== undefined) { state.group = b.dataset.group; draw(); return }
     if (b.dataset.talkers) { state.talkers = Number(b.dataset.talkers); load(true); return }

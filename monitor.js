@@ -615,7 +615,7 @@ const monitor = (() => {
       const split=mode==='now'?`${rate(c.tx_bps)} ↓ · ${rate(c.rx_bps)} ↑`:`${bytes(c.tx)} ↓ · ${bytes(c.rx)} ↑`;
       return `<li><span class="talker-rank">${i+1}</span>
         <div class="talker-who"><b>${icon(c.kind==='wireless'?'wifi':'plug')}<span>${esc(name)}</span>${c.kind==='shared'?'<em>Shared port</em>':''}</b><small>${esc(ids||'—')}</small></div>
-        <button class="talker-where" data-device="${esc(c.device)}"${c.kind!=='wireless'&&c.port?` data-interface="${esc(c.port)}"`:''}><span>${esc(c.device_name)}</span><small>${esc(where||c.site)}</small></button>
+        <button class="talker-where" data-device="${esc(c.device)}"${c.kind!=='wireless'&&c.port?` data-interface="${esc(c.port)}"`:''}><span>${esc(c.device_name)}</span><small>${esc(where||(severalSites()?c.site:''))}</small></button>
         <div class="talker-volume"><strong>${mode==='now'?rate(nowRate(c)):bytes(c.rx+c.tx)}</strong>
           <span class="talker-bar" aria-hidden="true"><i style="width:${width}%"></i></span><small>${split}</small></div></li>`;
     }).join('');
@@ -723,7 +723,7 @@ const monitor = (() => {
     const list=tasks(x);
     const items=list.slice(0,6).map(t=>`<li class="${t.at<=now()?'partial':'online'}"><span class="health-dot" aria-hidden="true"></span>
       <div><b>${esc(t.kind)} ${esc(until(t.at))}</b><small>${esc(localTime(t)+' · '+t.what)}</small></div>
-      <button class="talker-where" data-device="${esc(t.device)}"><span>${esc(t.device_name||devices.find(d=>d.id===String(t.device))?.name||'Device')}</span><small>${esc(t.site)}</small></button></li>`).join('');
+      <button class="talker-where" data-device="${esc(t.device)}"><span>${esc(t.device_name||devices.find(d=>d.id===String(t.device))?.name||'Device')}</span>${severalSites()?`<small>${esc(t.site)}</small>`:''}</button></li>`).join('');
     return section('maintenance','Upcoming maintenance',items?`<ul class="noc-list">${items}</ul>`:quiet('No restarts or software updates scheduled.'),open);
   }
   function cvesPanel(x) {

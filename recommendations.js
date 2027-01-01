@@ -39,7 +39,7 @@ const recommendationsView = (() => {
 
   function findingRow(x) {
     const open = state.open === x.id;
-    const where = [x.device_name, x.subject && !x.subject.includes(':') ? x.subject : '', x.site].filter(Boolean).join(' · ') || 'Organization';
+    const where = [x.device_name, x.subject && !x.subject.includes(':') ? x.subject : '', (severalSites() || !x.device_name) && x.site].filter(Boolean).join(' · ') || 'Organization';
     return `<details ${open ? 'open' : ''} data-finding="${esc(x.id)}"><summary class="op-row">
         <span class="badge ${sevTone[x.severity]}">${sevName[x.severity]}</span><b>${esc(x.title)}</b><span>${esc(where)}</span></summary>
       <p>${esc(x.action)}</p>

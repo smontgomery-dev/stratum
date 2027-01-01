@@ -43,7 +43,7 @@ const vpnView = (() => {
     return `<tr class="${t.status === 'down' ? 'vpn-down' : ''}">
       <td><span class="badge ${tone}">${esc(word)}</span></td>
       <td><b>${esc(t.name)}</b>${t.description ? `<br><small>${esc(t.description)}</small>` : ''}</td>
-      <td><button class="link vpn-firewall" data-device="${esc(t.device)}">${firewallVendors.badge(firewall?.platform)}<span>${esc(t.firewall)}</span></button><br><small>${esc(t.site)}</small></td>
+      <td><button class="link vpn-firewall" data-device="${esc(t.device)}">${firewallVendors.badge(firewall?.platform)}<span>${esc(t.firewall)}</span></button>${severalSites() ? `<br><small>${esc(t.site)}</small>` : ''}</td>
       <td>${t.peer ? `<code>${esc(t.peer)}</code>` : '—'}</td>
       <td>${esc(kinds[t.kind] || t.kind)}</td>
       <td>${time}</td>
@@ -84,7 +84,7 @@ const vpnView = (() => {
     const sources = polled.map(d => {
       const f = firewalls[d.id];
       const ok = ['online','partial'].includes(status(d));
-      return `<li>${firewallVendors.badge(d.platform)}<span><b>${esc(d.name)}</b> <small>${esc(platformRegistry[d.platform]?.label || d.platform)} · ${esc(d.site)}</small><br>
+      return `<li>${firewallVendors.badge(d.platform)}<span><b>${esc(d.name)}</b> <small>${esc(platformRegistry[d.platform]?.label || d.platform)}${severalSites() ? ' · '+esc(d.site) : ''}</small><br>
         <small>${ok ? esc(vendorNote[d.platform] || 'Reads tunnels when the firewall reports them') : 'Not answering: '+esc(d.latest?.reason || 'no poll yet')}${f ? '' : ok ? ' · no tunnels reported' : ''}</small></span></li>`;
     }).join('');
     const empty = !polled.length

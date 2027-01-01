@@ -51,7 +51,7 @@ const backupsView = (() => {
     const reasons = Object.entries(Object.groupBy(without, d => d.why));
     const rows = shown.map(d => [
       `<input type="checkbox" data-pick="${esc(d.id)}" aria-label="Select ${esc(d.name)}" ${state.picked.has(d.id) ? 'checked' : ''}>`,
-      `<button class="link" data-open="${esc(d.id)}">${esc(d.name)}</button><small class="port-sub">${esc(d.site)} · ${esc(platformRegistry[d.platform]?.label || d.platform)}</small>`,
+      `<button class="link" data-open="${esc(d.id)}">${esc(d.name)}</button><small class="port-sub">${severalSites() ? esc(d.site)+' · ' : ''}${esc(platformRegistry[d.platform]?.label || d.platform)}</small>`,
       badge(d.state) + (d.why ? `<small class="port-sub">${esc(d.why)}</small>` : ''),
       d.hours ? every(d.hours) + `<small class="port-sub">${d.own ? 'Own schedule' : "Site's schedule"}</small>` : 'Off',
       d.good ? `<span title="${esc(date(d.good))}">${ago(d.good)} ago</span>` : '—',

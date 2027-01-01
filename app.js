@@ -706,6 +706,8 @@ function setDevices(data) {
 function scoped() {
   return devices.filter(d => !$('site').value || d.site === $('site').value);
 }
+// Rows name their site only where a list can hold several: with one site chosen it is the same on every row.
+const severalSites = () => !$('site').value && locations.length > 1;
 // An administrator marked it as offline (offline.py): listed, but never counted or judged.
 const inUse = d => !d.offline_at;
 // Its last readings are old: the poll is overdue, or nobody polls it.
@@ -957,7 +959,7 @@ function portCells({p,d}) {
     '<button class="port-action" data-device="'+escapeText(d.id)+'" data-interface="'+escapeText(p.port)+'">Details</button>';
   const traffic=p.rx_bps==null&&p.tx_bps==null?'<span class="port-rate">—</span>':
     `<span class="port-rate">↓ ${escapeText(bitRate(p.rx_bps))}</span><small class="port-sub">↑ ${escapeText(bitRate(p.tx_bps))}</small>`;
-  return [portConfig.pickBox(d,p)+portLink(p,d)+detail(p.description),deviceLink(d,false)+detail(d.site),linkBadge(p,d.latest.model)+detail(p.speed),traffic,
+  return [portConfig.pickBox(d,p)+portLink(p,d)+detail(p.description),deviceLink(d,false)+detail(severalSites()?d.site:null),linkBadge(p,d.latest.model)+detail(p.speed),traffic,
     escapeText(mode)+network,formatCount(p.mac_count)+detail(p.security_locked?'Locked':p.secure_count?'Secured':null),lastPoll(d),action];
 }
 $('port-switch').onchange=()=>{offset=0;drawTable()};
@@ -1004,6 +1006,14 @@ function drawTable() {
       cells = d=>[deviceLink(d),badge(status(d)),escapeText(d.address),escapeText(d.site),
         escapeText(platforms[d.platform]),escapeText(d.latest.model),escapeText(d.latest.release),lastPoll(d)];
     }
+  }
+  // A UniFi SSID also names its site on the controller, which can differ from row to row.
+  const column = headers.indexOf('Site');
+  if (column >= 0 && !severalSites() && !(page==='ssids' && rows.some(r=>r.site && r.site!==r.d.site))) {
+    const without = make => row => make(row).toSpliced(column,1), all = values;
+    headers = headers.toSpliced(column,1);
+    values = without(all);
+    cells = without(cells);
   }
   if (sort >= headers.length) sort = -1;
   if (q) rows = rows.filter(row=>values(row).join(' ').toLowerCase().includes(q));

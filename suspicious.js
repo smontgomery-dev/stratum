@@ -49,7 +49,7 @@ const suspiciousView = (() => {
   }
 
   function row(f) {
-    const where = [f.device_name, f.port, f.site].filter(Boolean).join(' · ');
+    const where = [f.device_name, f.port, severalSites() && f.site].filter(Boolean).join(' · ');
     const also = f.signals_on_port > 1 ? `<span class="badge partial" title="Independent signals on the same port">${f.signals_on_port} signals on this port</span>` : '';
     const ids = [...f.macs.map(m=>`<code>${esc(m)}</code>`), ...f.ips.map(i=>`<code>${esc(i)}</code>`)].join(' ');
     const marking = state.marking===f.id;
