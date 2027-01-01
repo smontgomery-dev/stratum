@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.2 · 2027-01-01 · `2c125dc00420`
+
+### Features and improvements
+
+- Security › Segmentation knows more kinds of networks: DMZ, Untrusted, Transit, Applications, Databases, Storage and backup, Remote access (VPN), Industrial systems, Payment terminals, Quarantine, and Test and lab. Each has its own rules for what it should not reach, and Stratum guesses them from the name.
+
 ## 2027.01.01.1 · 2027-01-01 · `8dd8b89b9ba3`
 
 ### Features and improvements

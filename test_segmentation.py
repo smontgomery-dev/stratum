@@ -121,7 +121,10 @@ def check(client, source=GUEST, target=SERVERS):
         ("CCTV", "camera"), ("IP Cameras", "camera"), ("Server room cameras", "camera"),
         ("Voice", "phone"), ("VoIP phones", "phone"), ("SERVERS", "server"), ("Data center", "server"),
         ("mgmt", "management"), ("Printers", "iot"), ("Users", "office"), ("Corp", "office"),
-        ("Campus", None), ("Scampi", None), ("", None), (None, None),
+        ("stratum-quarantine-vlan", "quarantine"), ("Untrusted", "untrusted"), ("DMZ1", "dmz"), ("DMZ servers", "dmz"),
+        ("POS", "payment"), ("SCADA", "industrial"), ("Test servers", "lab"), ("WAN2", "transit"), ("Transit-Core", "transit"),
+        ("SQL servers", "database"), ("Backup", "storage"), ("App servers", "application"), ("SSL-VPN", "remote"),
+        ("Campus", None), ("Position", None), ("Robots", None), ("Scampi", None), ("", None), (None, None),
     ],
 )  # fmt: skip
 def test_the_name_says_what_a_network_is_for(name, role):
@@ -469,6 +472,62 @@ def test_the_lines_for_a_switch_close_the_gap(hq, core, own):
     assert acl.parse("ios", text)
     backup(core, text, 2)
     assert check(hq, source)["state"] in ("blocked", "needed")
+
+
+# ------------------------------------------------------------ what each kind may reach
+
+
+def test_every_kind_is_in_the_list_once_and_has_a_guess_or_is_chosen():
+    listed = [r for _, group in seg.GROUPS for r in group]
+    assert sorted(listed) == sorted(seg.ROLES)
+    assert {r for r, _ in seg.WORDS} == set(seg.ROLES) - {"other"}
+    assert all(set(kept) <= set(seg.ROLES) for kept in seg.LIMITS.values())
+
+
+def chosen(client, **roles):
+    """The pairs that are checked when networks have these purposes."""
+    for name in NETS:
+        body = {"site": SITE, "prefix": NETS[name][0], "role": roles.get(name, "other")}
+        assert client.post("/segmentation/role", json=body).status_code == 200
+    names = {v[0]: k for k, v in NETS.items()}
+    return {(names[x["source"]], names[x["target"]]): x for x in report(client)["checks"]}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "source,target,severity",
+    [
+        ("dmz", "database", "high"), ("dmz", "office", "medium"), ("untrusted", "office", "medium"),
+        ("untrusted", "application", "high"), ("untrusted", "dmz", None), ("guest", "dmz", None),
+        ("guest", "payment", "high"), ("office", "payment", "medium"), ("office", "application", None),
+        ("remote", "server", None), ("remote", "payment", "medium"), ("lab", "storage", "medium"),
+        ("industrial", "office", "medium"), ("payment", "office", "medium"), ("camera", "storage", "high"),
+        ("camera", "office", None), ("quarantine", "office", "high"), ("quarantine", "other", "high"),
+        ("quarantine", "guest", "high"), ("quarantine", "transit", None), ("untrusted", "transit", None),
+        ("transit", "server", None), ("server", "quarantine", None),
+    ],
+)  # fmt: skip
+def test_what_a_kind_of_network_should_not_reach(hq, gate, source, target, severity):
+    rules(gate, [policy(1, srcintf=("any",), dstintf=("any",))])
+    found = chosen(hq, Users=source, Servers=target)
+    x = found.get(("Users", "Servers"))
+    assert (x and x["severity"]) == severity
+    if x:
+        assert x["state"] == "open"
+
+
+def test_a_quarantine_may_not_reach_a_network_nobody_described(hq, gate):
+    rules(gate, [policy(1, srcintf=("any",), dstintf=("any",), service=("DNS", "SSH"))])
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE ipam_subnets SET name='' WHERE id='Users'")
+    assert hq.post("/segmentation/role", json={"site": SITE, "prefix": GUEST, "role": "quarantine"}).is_success  # fmt: skip
+    assert check(hq, GUEST, USERS)["severity"] == "medium"
+
+
+def test_the_quarantine_network_of_stratum_is_known(hq, gate):
+    add("quarantine_networks", id="q", tenant="default", site=SITE, device=gate, name="stratum-quarantine", platform="fortigate", vlan=873, subnet="172.16.213.0/26", link="internal", task="{}", state="ready", created=1, actor="a")  # fmt: skip
+    net = next(n for n in report(hq)["networks"] if n["prefix"] == "172.16.213.0/26")
+    assert (net["role"], net["how"], net["vlan"]) == ("quarantine", "stratum", 873)
+    assert ("172.16.213.0/26", SERVERS) in [(x["source"], x["target"]) for x in report(hq)["checks"]]  # fmt: skip
 
 
 def test_no_lines_where_there_is_nothing_to_close(hq, gate):

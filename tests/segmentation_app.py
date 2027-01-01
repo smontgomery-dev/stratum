@@ -121,6 +121,16 @@ def test_from_the_menu_to_the_rules(hq, gate):  # noqa: F811
         g.select_option('.seg [data-role="10.0.40.0/24"]', "")
         expect(cards.filter(has_text="CCTV").first).to_be_visible()
 
+        # The list has its groups, and a kind from one of them counts at once.
+        users = g.locator('.seg [data-role="10.0.20.0/24"]')
+        assert users.locator("optgroup").count() == 5
+        users.select_option("payment")
+        expect(cards.filter(has_text="CCTV (VLAN 40) can reach everything in Users")).to_have_count(1)  # fmt: skip
+        users.evaluate("e => { e.size = 26; e.style.height = 'auto' }")
+        shot("4-list")
+        users.evaluate("e => { e.size = 0; e.style.height = '' }")
+        users.select_option("")
+
         # On a phone nothing is wider than the screen.
         g.set_viewport_size({"width": 390, "height": 844})
         shot("3-phone")
