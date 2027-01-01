@@ -1,6 +1,6 @@
 'use strict';
 
-// Configuration › Switch passwords (credential_rotation.py): change the login Stratum
+// Configuration › Device logins, the parts for switches (credential_rotation.py): change the login Stratum
 // uses, or a site's SNMP user, on many switches. The first switch goes alone, and every
 // switch has to accept the new one before its old one goes. See docs/credential-rotation.md.
 const rotationView = (() => {
@@ -18,7 +18,7 @@ const rotationView = (() => {
 
   // ------------------------------------------------------------ one rotation
 
-  const what = r => r.kind === 'snmp' ? 'SNMP user' : 'Login password';
+  const what = r => r.service ? 'Stratum’s own accounts' : r.kind === 'snmp' ? 'SNMP user' : 'Login password';
   const count = (r, ...states) => r.items.filter(i => states.includes(i.state)).length;
   function status(r) {
     if (r.halted) return mark(['error', 'Needs you']);
@@ -38,6 +38,7 @@ const rotationView = (() => {
     if (r.halted && r.can_continue) return `Paused because of the problem below. ${switches(count(r, 'queued'))} not started. Go on or stop here.`;
     if (r.can_finish) return 'Some switches still have the old SNMP secrets. Both work until you try again or finish without them.';
     if (r.halted) return 'Look at the problem below, then close this rotation.';
+    if (r.service) return '';
     if (!count(r, 'done', 'skipped', 'failed', 'locked')) return 'The first switch goes alone, the others follow.';
     return '';
   }
@@ -48,7 +49,7 @@ const rotationView = (() => {
       r.can_continue ? act('continue', 'Go on with the others', true) : '',
       r.halted && !r.can_continue && !r.can_finish && !count(r, ...OPEN) ? act('continue', 'Close', true) : '',
       r.can_finish ? act('retry', 'Try again', true) + act('finish', 'Finish without them') : '',
-      r.can_cancel ? act('cancel', 'Stop here') : '',
+      r.can_cancel ? act('cancel', r.service ? 'Stop' : 'Stop here') : '',
     ].join('');
   }
   const about = r => `${r.site ? esc(r.site)+' · ' : ''}started by ${esc(r.actor)} on ${esc(date(r.created))}`;
@@ -57,7 +58,7 @@ const rotationView = (() => {
   const list = r => `<ul class="rotation-items">${[...r.items].sort((a, b) => weight(a)-weight(b)).map(i => item(r, i)).join('')}</ul>`;
   function card(r) {
     const text = note(r), ended = r.items.length-count(r, ...OPEN);
-    return `<section class="panel rotation-run"><div class="panel-title"><h2>${r.kind === 'snmp' ? 'Changing the SNMP user' : 'Changing the login password'} · ${switches(r.items.length)}</h2>${status(r)}</div>
+    return `<section class="panel rotation-run"><div class="panel-title"><h2>${r.service ? 'Stratum’s own accounts' : r.kind === 'snmp' ? 'Changing the SNMP user' : 'Changing the login password'} · ${switches(r.items.length)}</h2>${status(r)}</div>
       <p class="wclient-meta">${about(r)}${r.state === 'running' ? ` · ${ended} of ${r.items.length} handled` : ''}${r.reason ? ` · “${esc(r.reason)}”` : ''}</p>
       ${r.state === 'running' ? `<progress max="${r.items.length}" value="${ended}" aria-label="Switches handled"></progress>` : ''}
       ${text ? `<p class="rotation-note" role="status">${esc(text)}</p>` : ''}${list(r)}
@@ -157,7 +158,7 @@ const rotationView = (() => {
   }
   function state(box, data) {
     box.hidden = data.enabled;
-    box.innerHTML = data.enabled ? '' : `<div class="panel-title"><h2>Password changes are off</h2></div><p class="wclient-meta">Off until you turn this on. Try one spare switch first.</p>
+    box.innerHTML = data.enabled ? '' : `<div class="panel-title"><h2>Changing passwords by hand is off</h2></div><p class="wclient-meta">Off until you turn this on. Try one spare switch first.</p>
       <footer>${data.can_enable ? '<button type="button" class="primary" data-on>Turn on</button>' : '<span>A platform administrator can turn it on under Settings › Device writes.</span>'}</footer>`;
     const on = box.querySelector('[data-on]');
     if (on) on.onclick = () => panel('Turn on password changes', `<p>Administrators of every organization can then change switch passwords. Turn it off again under Settings › Device writes.</p><footer>${action('Turn on', true)}</footer>`,
@@ -195,31 +196,33 @@ const rotationView = (() => {
 
   async function page(root, current) {
     clearTimeout(timer);
-    if (preview()) { root.innerHTML = '<p>Switch passwords need Stratum Core.</p>'; return }
-    const data = await api('credentials');
-    if (!data || !current()) return;
+    if (preview()) { root.innerHTML = '<p>Device logins need Stratum Core.</p>'; return }
+    const [data, own] = await Promise.all([api('credentials'), api('service-accounts')]);
+    if (!data || !own || !current()) return;
     const site = $('site').value, here = s => !site || !s || s === site;
     const mine = r => here(r.site) && (r.site || !site || r.items.some(i => i.site === site));
     const rotations = data.rotations.filter(mine), active = rotations.filter(r => ['waiting','running'].includes(r.state));
     if (home !== tenant+'\n'+site) { home = tenant+'\n'+site; chosen.clear(); words = '' }
-    if (!root.querySelector('.rotation')) root.innerHTML = '<div class="rotation"><section class="panel" data-part="state"></section><div data-part="runs"></div><section class="panel" data-part="logins"></section><section class="panel" data-part="snmp"></section><section class="panel" data-part="ended"></section></div>';
+    if (!root.querySelector('.rotation')) root.innerHTML = '<div class="rotation"><section class="panel" data-part="own"></section><section class="panel" data-part="state"></section><div data-part="runs"></div><section class="panel" data-part="logins"></section><section class="panel" data-part="snmp"></section><section class="panel" data-part="ended"></section></div>';
     // Each part is drawn only when it changed, so a running rotation does not disturb typing.
     const part = (name, value, draw) => {
       const box = root.querySelector(`[data-part=${name}]`), key = JSON.stringify(value);
       if (box.key !== key) { box.key = key; draw(box) }
     };
     const rows = data.switches.filter(s => here(s.site)), sites = data.snmp.filter(u => here(u.site));
+    const mineOwn = own.devices.filter(d => here(d.site));
+    part('own', [mineOwn, own.every, own.enabled, own.can_choose], box => serviceAccounts.draw(box, own, mineOwn, again));
     part('state', [data.enabled, data.can_enable], box => state(box, data));
     part('runs', active, box => runs(box, active));
     part('logins', [rows, data.enabled, data.approval], box => picker(box, data, rows));
     part('snmp', [sites, rows, data.enabled, data.approval], box => users(box, data, sites));
     const old = rotations.filter(r => !active.includes(r));
     part('ended', old, box => ended(box, old));
-    if (active.length) {
+    if (active.length || mineOwn.some(d => d.busy)) {
       const wait = active.some(r => r.items.some(i => i.state === 'sending')) ? 2000 : 8000;
       timer = setTimeout(function next() {
         if (readRoute().page !== 'switch-passwords') return;
-        $('guide').open ? timer = setTimeout(next, 2000) : showOperation();
+        $('guide').open || document.activeElement?.closest('.own-every') ? timer = setTimeout(next, 2000) : showOperation();
       }, wait);
     }
   }

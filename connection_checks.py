@@ -28,7 +28,7 @@ WAIT_FOR_WORKER = 7
 
 
 def lifetime(task):
-    if task and task["op"].startswith(("watchguard-", "firewall-", "vpn-")):
+    if task and task["op"].startswith(("watchguard-", "firewall-", "vpn-", "qnet-")):
         return SETUP_LIFETIME + 20  # several sessions (SECONDS of those modules)
     return SETUP_LIFETIME if task else LIFETIME
 
@@ -154,6 +154,91 @@ def schedule(user, session, data, device=None, task=None):
     return uid
 
 
+OWN = "stratum:"  # the actor of a job nobody is signed in for; no account has a colon
+
+
+def schedule_own(uid, tenant, site, address, username, password, task):
+    """A job Stratum starts by itself for a device it has an account on
+    (watchguard_setup.scheduled). Returns its id, or None while another one runs."""
+    job = secrets.token_hex(20)
+    user = {"name": "Stratum", "tenant": tenant, "scope": "", "role": "admin"}
+    with db.engine.begin() as c:
+        pool = authorized_target(c, user, site, address, uid)
+        t = db.now()
+        db.run(c, "DELETE FROM connection_checks WHERE expires<=:t", t=t)
+        actor = OWN + uid
+        if db.run(c, "SELECT 1 FROM connection_checks WHERE actor=:a", a=actor).first():
+            return None
+        payload = {
+            "tenant": tenant,
+            "site": site,
+            "address": address,
+            "platform": "watchguard",
+            "own": True,
+            "device": uid,
+            "username": username,
+            "password": password,
+            "task": task,
+        }
+        db.run(
+            c,
+            """INSERT INTO connection_checks(id,actor,collector,expires,request_body,tenant,site)
+            VALUES(:id,:a,:pool,:exp,:body,:tenant,:site)""",
+            id=job,
+            a=actor,
+            pool=pool,
+            exp=t + lifetime(task),
+            body=db.vault().encrypt(json.dumps(payload).encode()).decode(),
+            tenant=tenant,
+            site=site,
+        )
+    return job
+
+
+async def run_own(uid, tenant, target, sign_in, task):
+    """(whether the job was handed out, its result or None)."""
+    job = await asyncio.to_thread(
+        schedule_own, uid, tenant, target.site, target.address, *sign_in, task
+    )
+    if not job:
+        return False, None
+
+    def look():
+        with db.engine.begin() as c:
+            row = db.run(
+                c,
+                """SELECT request_body IS NULL AS started,result,expires
+                FROM connection_checks WHERE id=:i""",
+                i=job,
+            ).first()
+            if not row or row.result or row.expires <= db.now():
+                return (
+                    bool(not row or row.started),
+                    json.loads(row.result if row and row.result else "null"),
+                    True,
+                )
+            # Taken back before anybody took it: then nothing can have changed.
+            if (
+                db.now() >= row.expires - lifetime(task) + WAIT_FOR_WORKER
+                and db.run(
+                    c,
+                    "DELETE FROM connection_checks WHERE id=:i AND request_body IS NOT NULL",
+                    i=job,
+                ).rowcount
+            ):
+                return False, None, True
+            return bool(row.started), None, False
+
+    try:
+        while True:
+            started, result, over = await asyncio.to_thread(look)
+            if over:
+                return started, result
+            await asyncio.sleep(0.5)
+    finally:
+        await asyncio.to_thread(discard, job)
+
+
 def claim(connection=None, remote=None):
     pool = remote["collector"] if remote else os.getenv("COLLECTOR", "local")
     t = db.now()
@@ -217,8 +302,13 @@ def check_scope(c, actor, session, tenant, site=None):
 def unpack(row, connection=None, remote=None):
     data = json.loads(db.vault().decrypt(row["request_body"].encode(), ttl=LIFETIME))
     with nullcontext(connection) if connection is not None else db.engine.begin() as c:
-        user = check_scope(
-            c, row["actor"], data["session"], data["tenant"], data["site"]
+        user = (
+            # Sealed with the server's key, so only schedule_own can have written it.
+            {"tenant": data["tenant"], "scope": "", "role": "admin", "name": "Stratum"}
+            if data.get("own") is True and row["actor"] == OWN + data["device"]
+            else check_scope(
+                c, row["actor"], data["session"], data["tenant"], data["site"]
+            )
         )
         pool = authorized_target(
             c, user, data["site"], data["address"], data.get("device")

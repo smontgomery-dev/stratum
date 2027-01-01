@@ -54,6 +54,7 @@ import firewall_access
 import firewall_ban
 import impact
 import port_config
+import quarantine_network
 from db import now, run
 from netsearch import BEYOND, LIVE, RANK, WRITE
 from tenancy import log, require_admin, require_clients, scope
@@ -343,6 +344,10 @@ def _methods(c, user, place, item, latest):
             problem = "Stratum cannot configure this port."
         problem = problem or _cut_off(c, user, place)
         why["vlan"] = why["shut"] = problem
+        # The VLAN Stratum made has to be on this switch, or the client lands nowhere.
+        why["vlan"] = problem or quarantine_network.ready(
+            c, place["tenant"], place["site"], place["device"]
+        )
     elif place["kind"] == "virtual":
         only = (
             f"This is a virtual machine on {place['device_name']}, which Stratum only "

@@ -13,7 +13,10 @@ sign-in is used for this and never stored.
   srx         SSH. "commit confirmed 5": without the second commit Junos goes back by itself.
   mikrotik    SSH, one command at a time.
   checkpoint  SSH, Gaia Clish. Firewall rules and connection logs belong to its management.
-  opnsense    HTTPS, API key and secret. Installs the plugin os-net-snmp when it is missing.
+  opnsense    HTTPS, admin sign-in or API key and secret. Installs the plugin os-net-snmp when
+              it is missing.
+  pfsense     HTTPS, admin sign-in. Runs fixed PHP scripts on its command page, and installs
+              the package net-snmp when it is missing.
   sophos      XML API, admin sign-in.
 
 A WatchGuard has its own module (watchguard_setup.py). panos, srx and a missing OPNsense
@@ -25,11 +28,15 @@ system.accprofile, system.api-user, generate-key); pan-os-python 1.13 (log setti
 published set commands (snmp-setting); Check Point's Gaia admin guides R80.40 to R81.20;
 OPNsense's own models (Netsnmp, Syslog); Sophos' API reference and Python SDK; Juniper's and
 MikroTik's SNMP guides; Cisco's ASA configuration guides. SHA-256 is tried first and SHA-1
-used where a release refuses it. None of this has been tried on a real firewall.
+used where a release refuses it. Read 2027-01-01: the sources of OPNsense (sign-in, filter
+rules) and of pfSense (sign-in, Command Prompt, configuration, net-snmp, syslog). Logging in
+the rules is turned on last and never undoes the rest. None of this has been tried on a real firewall.
 """
 
 import asyncio
+import base64
 import contextlib
+import html
 import json
 import re
 
@@ -49,6 +56,7 @@ ANSWER = 15  # of one command
 COMMIT = 45  # of a Junos commit
 WAITS = (1, 3, 5)  # before each try of SNMP
 TRYING = 20
+LOGGING = 18  # for the logging of the rules, after everything else works
 PAUSE = 4
 MOST = 1048576
 GONE = (OSError, TimeoutError, asyncssh.Error, httpx.HTTPError)
@@ -144,6 +152,27 @@ class Make:
     async def ready(self):
         """For a make whose "apply" ended early: whether it can go on now."""
         return True
+
+    # The logs of allowed connections. Turned on last, when everything else works, so a rule
+    # that refuses it costs nothing else. Only logging changes, never what a rule lets through.
+
+    late = False  # traffic() does it. Otherwise it is part of write()
+
+    @property
+    def wanted(self):
+        return self.task.get("traffic") is not False
+
+    async def traffic(self):
+        """Turn the logging on. What was done, in words."""
+        raise NotImplementedError
+
+    def many(self, count, more=""):
+        """The line of the review about rules that do not log."""
+        if count:
+            self.todo["traffic"] = True
+            self.say("traffic", "change", f"Turn on logging in {count} {'rule' if count == 1 else 'rules'}{more}. What the rules allow or deny does not change.")  # fmt: skip
+        else:
+            self.say("traffic", "ready", "The rules log already.")
 
 
 # ---------------------------------------------------------------- over SSH
@@ -395,8 +424,9 @@ class Srx(Shell):
         await self.ask("set cli screen-length 0")
         await self.ask("set cli screen-width 0")
 
-    async def config(self, path):
-        said = await self.ask(f"show configuration {path} | display set | no-more")
+    async def config(self, path, only=""):
+        only = f' | match "{only}"' if only else ""
+        said = await self.ask(f"show configuration {path} | display set{only} | no-more")  # fmt: skip
         return [r.strip() for r in said.split("\n") if r.startswith("set ")]
 
     async def plan(self):
@@ -432,7 +462,27 @@ class Srx(Shell):
                 self.todo["log"] = True
                 more = "" if self.todo["stream"] or event else " The management port cannot send the logs of connections, so only system logs come."  # fmt: skip
                 self.say("syslog", "change", f"Send system and security logs to the Stratum Relay at {self.where()}.{more}")  # fmt: skip
+            self.silent = self.unlogged(
+                await self.config("security policies", " then ")
+            )
+            self.many(len(self.silent))
         self.say("commit", "change", "Commit these changes. Junos takes them back by itself after five minutes unless SNMP answers and Stratum confirms.")  # fmt: skip
+
+    POLICY = re.compile(r'(set security policies (?:global|from-zone \S+ to-zone \S+) policy (?:"[^"]*"|\S+)) then (permit|deny|reject|log)(?: |$)')  # fmt: skip
+
+    def unlogged(self, rows):
+        """The commands that make each policy log, for those that do not."""
+        does, logs = {}, set()
+        for row in rows:
+            if found := self.POLICY.match(row):
+                if found[2] == "log":
+                    logs.add(found[1])
+                else:
+                    does.setdefault(found[1], found[2])
+        # A denied connection has no end to log.
+        return [f"{x} then log session-{'close' if how == 'permit' else 'init'}" for x, how in does.items() if x not in logs][: self.RULES]  # fmt: skip
+
+    RULES = 400  # in one commit
 
     def access(self, link, zones):
         """The path that has to allow SNMP, or None."""
@@ -490,6 +540,8 @@ class Srx(Shell):
                     f"{stream} host {ip}",
                     f"{stream} host port {port}",
                 ]
+        if self.todo.get("traffic") and self.wanted:
+            rows += self.silent
         for row in rows:
             await self.do(row, "the setup")
         # Noted first: without an answer the commit may have happened. Junos takes it back:
@@ -577,6 +629,12 @@ class MikroTik(Make):
     title = "MikroTik"
     TOPICS = ("firewall", "dhcp", "dns", "system")
     COMMUNITY = f"/snmp community remove [find name={NAME}]"
+    late = True
+    # What gets through the router passes postrouting once per new connection, after every
+    # rule had its say, and with the address the client really has.
+    PASSED = "chain=postrouting action=log"
+    ALLOWED = f'/ip firewall mangle add {PASSED} connection-state=new log-prefix="{NAME}-allow" comment="Stratum traffic log"'
+    QUIET = '/ip firewall filter find dynamic=no disabled=no log=no action~"^(drop|reject|tarpit)\\$"'
 
     @contextlib.asynccontextmanager
     async def open(self):
@@ -650,6 +708,24 @@ class MikroTik(Make):
                 self.say("syslog", "change", f"Send the logs of firewall, DHCP, DNS and system to the Stratum Relay at {self.where()}.")  # fmt: skip
             else:
                 self.say("syslog", "ready", f"Logs already go to the Stratum Relay at {self.where()}.")  # fmt: skip
+            self.todo["allowed"] = not await self.number('/ip firewall mangle find comment="Stratum traffic log"')  # fmt: skip
+            self.todo["quiet"] = await self.number(self.QUIET)
+            parts = ["log every new connection the router lets through, with one mangle rule that only logs"] * self.todo["allowed"]  # fmt: skip
+            if n := self.todo["quiet"]:
+                parts.append(f"turn on logging in {n} {'rule that blocks' if n == 1 else 'rules that block'}")  # fmt: skip
+            if parts:
+                self.todo["traffic"] = True
+                text = " and ".join(parts)
+                self.say("traffic", "change", f"{text[0].upper()}{text[1:]}. What gets through does not change.")  # fmt: skip
+            else:
+                self.say("traffic", "ready", "New and blocked connections are logged.")
+
+    async def traffic(self):
+        if self.todo["allowed"]:
+            await self.do(self.ALLOWED, "the log of connections")
+        if self.todo["quiet"]:
+            await self.do(f'/ip firewall filter set [{self.QUIET.removeprefix("/ip firewall filter ")}] log=yes log-prefix="{NAME}-drop"', "the log of blocked connections")  # fmt: skip
+        return "New and blocked connections are logged."
 
     async def write(self):
         auth, priv = self.new
@@ -751,6 +827,7 @@ class FortiGate(Make):
     """Makes the API administrator, then hands over to fortigate_setup.Gate."""
 
     title = "FortiGate"
+    late = True
 
     @contextlib.asynccontextmanager
     async def open(self):
@@ -794,6 +871,27 @@ class FortiGate(Make):
         await self.gate.plan()
         # Asked as the administrator, but it will be the new key that does this.
         self.lines += self.gate.lines
+        if self.log:
+            rules = await setup.table(self.api, "cmdb/firewall/policy", "user", format="policyid|action|logtraffic")  # fmt: skip
+            self.silent = [(r.get("policyid"), r.get("_vdom")) for r in rules if r.get("logtraffic") not in ("all", None)]  # fmt: skip
+            logs = await setup.table(self.api, "cmdb/log/setting", "user")
+            self.denied = [r.get("_vdom") for r in logs if r.get("fwpolicy-implicit-log") == "disable"]  # fmt: skip
+            self.many(len(self.silent) + len(self.denied))
+
+    async def traffic(self):
+        """As the administrator: Stratum's own key may only read the policies."""
+        self.gate.api = self.api  # a new session
+        want = [(f"cmdb/firewall/policy/{int(uid)}", {"logtraffic": "all"}, vdom) for uid, vdom in self.silent]  # fmt: skip
+        want += [("cmdb/log/setting", {"fwpolicy-implicit-log": "enable"}, vdom) for vdom in self.denied]  # fmt: skip
+        left = 0
+        for path, body, vdom in want:
+            try:
+                await self.gate.send("user", "PUT", path, body, vdom)
+            except Problem:  # one that is special, for example with its own profile
+                left += 1
+        if left:
+            raise Problem(f"{left} of {len(want)} policies did not take it. Set Log Allowed Traffic to All Sessions there.")  # fmt: skip
+        return "Every policy logs all sessions."
 
     def profile(self):
         """The same rights as fortigate_setup.commands(), and none to change settings."""
@@ -1017,6 +1115,8 @@ class PaloAlto(Make):
             path, element = self.todo["access"]
             await put("set", path, element=element)
         if logs := self.todo.get("logs"):
+            if not self.wanted:
+                logs = {"bare": [], "more": []}
             server = f"<server>{self.log['address']}</server><transport>UDP</transport><port>{self.log['port']}</port><format>BSD</format><facility>LOG_USER</facility>"  # fmt: skip
             await put("set", f"{self.LOGS}/syslog{self.ENTRY}/server{self.ENTRY}", element=server)  # fmt: skip
             send = f"<filter>All Logs</filter><send-syslog><member>{NAME}</member></send-syslog>"  # fmt: skip
@@ -1080,20 +1180,46 @@ class PaloAlto(Make):
 class OpnSense(Make):
     title = "OPNsense"
     needs_source = False
+    late = True
     PLUGIN = "os-net-snmp"
+    RULE = "Stratum SNMP"
+    RULES = "Firewall: Rules"
 
     @contextlib.asynccontextmanager
     async def open(self):
-        async with web(self, auth=(self.user, self.password)) as self.client:
-            yield self
+        if not self.task.get("login"):
+            async with web(self, auth=(self.user, self.password)) as self.client:
+                yield self
+            return
+        async with web(self) as self.client:
+            await self.sign_in()
+            try:
+                yield self
+            finally:
+                with contextlib.suppress(httpx.HTTPError):
+                    await self.client.get("/index.php?logout")
+
+    async def sign_in(self):
+        """As the pages of OPNsense do it: its API takes the session of an administrator who
+        signed in there, with the token that the login form carries."""
+        page = await self.client.get("/")
+        found = re.search(r'<input type="hidden" name="([\w-]{8,64})" value="([\w-]{8,64})"', page.text)  # fmt: skip
+        if not found:
+            raise Problem("The sign-in page of OPNsense looks different than expected. Use an API key.")  # fmt: skip
+        r = await self.client.post("/", data={found[1]: found[2], "usernamefld": self.user, "passwordfld": self.password, "login": "1"})  # fmt: skip
+        if r.status_code not in (302, 303):
+            raise Login("OPNsense refuses this user name and password. An administrator with a one-time code cannot be used here: take one without, or an API key.")  # fmt: skip
+        if "user_portal" in r.headers.get("location", ""):
+            raise Login("OPNsense wants this administrator to change the password first.")  # fmt: skip
+        self.client.headers["X-CSRFToken"] = found[2]
 
     async def call(self, path, body=None, what=""):
         """The answer as a dictionary. A body makes it a change."""
         r = await (self.client.get(f"/api/{path}") if body is None else self.client.post(f"/api/{path}", json=body))  # fmt: skip
         if r.status_code == 401:
-            raise Login("OPNsense refuses this API key and secret.")
+            raise Login("OPNsense ended the session." if self.task.get("login") else "OPNsense refuses this API key and secret.")  # fmt: skip
         if r.status_code == 403:
-            raise Refused(f"The user of this API key may not do this. Give it the privilege for {what or 'all pages'}.")  # fmt: skip
+            raise Refused(f"This user of OPNsense may not do this. Give it the privilege for {what or 'all pages'}.")  # fmt: skip
         try:
             said = r.json() if r.status_code == 200 else None
         except ValueError:
@@ -1131,8 +1257,22 @@ class OpnSense(Make):
         self.todo["agent"] = not on
         self.say("user", "change", f"Replace the SNMP user {NAME}, which is already there." if users else f"Create the read-only SNMPv3 user {NAME}, with SHA-1, AES and passwords made by Stratum.")  # fmt: skip
         self.say("agent", "ready" if on else "change", "Net-SNMP is on." if on else "Turn on Net-SNMP.")  # fmt: skip
-        self.say("policy", "skip", "Stratum adds no firewall rule. OPNsense lets its LAN reach it; on another interface, allow UDP 161 from the Stratum Relay.")  # fmt: skip
+        rules = (await self.call("firewall/filter/search_rule", what=self.RULES) or {}).get("rows")  # fmt: skip
+        rules = [r for r in rules or [] if isinstance(r, dict)]
+        mine = [r for r in rules if r.get("description") == self.RULE]
+        if not self.relays:
+            self.say("policy", "skip", "This site has no Stratum Relay, so Stratum adds no firewall rule. OPNsense lets its LAN reach it.")  # fmt: skip
+        elif {str(r.get("source_net", "")).split("/")[0] for r in mine} >= set(self.relays):  # fmt: skip
+            self.say("policy", "ready", f"The firewall rule {self.RULE} is there.")
+        else:
+            self.todo["rules"] = [r["uuid"] for r in mine if r.get("uuid")]
+            self.say("policy", "change", f"Add the firewall rule {self.RULE}: SNMP to the firewall from {', '.join(self.relays)} only.")  # fmt: skip
         if not self.no_logs():
+            # Rules from before 26.1 are in another place, which the API only reads.
+            bare = [r for r in rules if str(r.get("log")) != "1" and str(r.get("enabled")) == "1" and r not in mine]  # fmt: skip
+            self.silent = [r["uuid"] for r in bare if re.fullmatch(r"[0-9a-f-]{36}", str(r.get("uuid"))) and not r.get("legacy")]  # fmt: skip
+            old = sum(bool(r.get("legacy")) and "automatic" not in str(r.get("categories", "")).lower() for r in bare)  # fmt: skip
+            self.many(len(self.silent), f". {old} more are old-style rules that OPNsense lets nobody change from outside: migrate them under Firewall, Rules" if old else "")  # fmt: skip
             rows = await self.call("syslog/settings/search_destinations", what="System: Settings: Logging") or {}  # fmt: skip
             if any(r.get("hostname") == self.log["address"] and str(r.get("port")) == str(self.log["port"]) and str(r.get("enabled")) == "1" for r in rows.get("rows") or []):  # fmt: skip
                 self.say("syslog", "ready", f"Logs already go to the Stratum Relay at {self.where()}.")  # fmt: skip
@@ -1168,6 +1308,16 @@ class OpnSense(Make):
             self.undo.append(undoing(("netsnmp/general/set", {"general": {"enabled": "0"}}, what)))  # fmt: skip
             await self.call("netsnmp/general/set", {"general": {"enabled": "1"}}, what)
         await self.call(*apply)
+        if "rules" in self.todo:
+            reload = ("firewall/filter/apply", {}, self.RULES)
+            self.undo.append(undoing(reload))  # runs after the rules are gone
+            for uuid in self.todo["rules"]:
+                await self.call(f"firewall/filter/del_rule/{uuid}", {}, self.RULES)
+            for ip in self.relays:
+                rule = {"enabled": "1", "action": "pass", "quick": "1", "direction": "in", "ipprotocol": "inet", "protocol": "UDP", "source_net": f"{ip}/32", "destination_net": "(self)", "destination_port": "161", "log": "0", "description": self.RULE}  # fmt: skip
+                made = await self.call("firewall/filter/add_rule", {"rule": rule}, self.RULES)  # fmt: skip
+                self.undo.append(undoing((f"firewall/filter/del_rule/{made.get('uuid')}", {}, self.RULES)))  # fmt: skip
+            await self.call(*reload)
         if self.todo.get("log"):
             area = "System: Settings: Logging"
             to = {
@@ -1183,6 +1333,17 @@ class OpnSense(Make):
             made = await self.call("syslog/settings/add_destination", {"destination": to}, area)  # fmt: skip
             self.undo.append(undoing((f"syslog/settings/del_destination/{made.get('uuid')}", {}, area), ("syslog/service/reconfigure", {}, area)))  # fmt: skip
             await self.call("syslog/service/reconfigure", {}, area)
+
+    async def traffic(self):
+        done = 0
+        for uuid in self.silent:
+            with contextlib.suppress(Refused):
+                await self.call(f"firewall/filter/set_rule/{uuid}", {"rule": {"log": "1"}}, self.RULES)  # fmt: skip
+                done += 1
+        await self.call("firewall/filter/apply", {}, self.RULES)
+        if left := len(self.silent) - done:
+            raise Problem(f"{left} of {len(self.silent)} rules did not take it. Tick Log there.")  # fmt: skip
+        return "The rules log."
 
     async def ready(self):
         """The plugin is installed: the rest of the setup, which was reviewed with it."""
@@ -1203,6 +1364,7 @@ class OpnSense(Make):
 
 class Sophos(Make):
     title = "Sophos Firewall"
+    late = True
     ACL = "Stratum SNMP"
     # Every log the firewall can send, by the names of its API.
     LOGS = (
@@ -1229,6 +1391,7 @@ class Sophos(Make):
         login = f"<Login><Username>{pan.esc(self.user)}</Username><Password>{pan.esc(self.password)}</Password></Login>"  # fmt: skip
         r = await self.client.post("/webconsole/APIController", data={"reqxml": f"<Request>{login}{body}</Request>"}, timeout=30)  # fmt: skip
         reply = drivers.Xml.read(r.content).one("Response") if r.status_code == 200 else None  # fmt: skip
+        self.raw = r.text
         if reply is None:
             raise Problem("The Sophos Firewall gave an answer Stratum cannot read.")
         whole = reply.one("Status")
@@ -1296,6 +1459,35 @@ class Sophos(Make):
             else:
                 self.todo["log"] = True
                 self.say("syslog", "change", f"Add the syslog server Stratum ({self.where()}) and send every kind of log there.")  # fmt: skip
+            self.many(len(await self.silent()))
+
+    RULE = re.compile(r"<FirewallRule(?: [^>]*)?>(.*?)</FirewallRule>", re.DOTALL)
+    LOG = re.compile(r"(<LogTraffic>\s*)Disable(\s*</LogTraffic>)")
+
+    async def silent(self):
+        """{name: the rule as the firewall wrote it} of those that do not log."""
+        await self.rows("FirewallRule")
+        rules = {fact(x, r"<Name>([^<]+)</Name>"): x for x in self.RULE.findall(self.raw)}  # fmt: skip
+        return {k: x for k, x in rules.items() if k and self.LOG.search(x) and re.search(r"<Status>\s*Enable", x)}  # fmt: skip
+
+    async def traffic(self):
+        """The API takes only whole rules, so each goes back as it came, with one word
+        changed. The first one shows whether this release keeps the rest."""
+        rules = await self.silent()
+
+        async def put(body):
+            await self.send(f'<Set operation="update"><FirewallRule>{body}</FirewallRule></Set>', "a firewall rule")  # fmt: skip
+
+        for n, (name, body) in enumerate(rules.items()):
+            want = self.LOG.sub(r"\1Enable\2", body)
+            await put(want)
+            if n == 0:
+                await self.rows("FirewallRule")
+                now = next((x for x in self.RULE.findall(self.raw) if fact(x, r"<Name>([^<]+)</Name>") == name), "")  # fmt: skip
+                if re.sub(r"\s+", "", now) != re.sub(r"\s+", "", want):
+                    await put(body)
+                    raise Problem(f"The firewall did not keep the rule {html.unescape(name)[:60]} as it was, so Stratum put it back and left the others alone. Turn on Log firewall traffic there.")  # fmt: skip
+        return "Every rule logs its traffic."
 
     def snmp(self):
         auth, priv = self.new
@@ -1343,6 +1535,216 @@ class Sophos(Make):
             await self.change(f"<SyslogServers><Name>Stratum</Name><ServerAddress>{self.log['address']}</ServerAddress><Port>{self.log['port']}</Port><EnableSecureConnection>Disable</EnableSecureConnection><Facility>DAEMON</Facility><SeverityLevel>Information</SeverityLevel><Format>DeviceStandardFormat</Format><LogSettings>{logs}</LogSettings></SyslogServers>", "syslog", self.removing("<SyslogServers><Name>Stratum</Name></SyslogServers>"))  # fmt: skip
 
 
+class PfSense(Make):
+    """pfSense has no API. Its page Diagnostics, Command Prompt runs PHP for an administrator,
+    and that is how the fixed scripts here get there. They use the functions that the pages
+    of pfSense use themselves, and nothing a person types becomes part of a script: what
+    varies goes along as data."""
+
+    title = "pfSense"
+    late = True
+    PLUGIN = "pfSense-pkg-net-snmp"
+    TOKEN = re.compile(r"""name=['"]__csrf_magic['"] value=['"]([^'"]{10,400})['"]""")
+
+    START = """$in = json_decode(base64_decode('%s'), true);
+function stratum_say($x) { echo "STRA" . "TUM[" . base64_encode(json_encode($x)) . "]"; }
+if (!function_exists('config_get_path')) { stratum_say(['old' => true]); exit; }
+function stratum_rows($path) { $x = config_get_path($path, []); return is_array($x) ? $x : []; }
+function stratum_mine($r) { return ($r['descr'] ?? '') == 'Stratum SNMP'; }
+function stratum_snmp() {
+  require_once('/usr/local/pkg/net-snmp.inc');
+  netsnmp_resync();
+}
+"""
+    READ = """$link = null;
+foreach (array_keys(get_configured_interface_with_descr()) as $if) {
+  if (get_interface_ip($if) == $in['address']) { $link = $if; }
+}
+$bare = 0; $rule = [];
+foreach (stratum_rows('filter/rule') as $r) {
+  if (stratum_mine($r)) { $rule[] = $r['source']['address'] ?? ''; }
+  elseif (!isset($r['log']) && !isset($r['disabled'])) { $bare++; }
+}
+$users = [];
+foreach (stratum_rows('installedpackages/netsnmpusers/config') as $u) { $users[] = $u['username'] ?? ''; }
+$to = [];
+foreach (['remoteserver', 'remoteserver2', 'remoteserver3'] as $k) { $to[] = (string) config_get_path("syslog/$k", ''); }
+stratum_say([
+  'hostname' => config_get_path('system/hostname', ''),
+  'release' => trim((string) @file_get_contents('/etc/version')),
+  'model' => system_identify_specific_platform()['descr'] ?? '',
+  'serial' => system_get_serial(),
+  'plugin' => is_pkg_installed($in['plugin']) && file_exists('/usr/local/pkg/net-snmp.inc'),
+  'built_in' => config_path_enabled('snmpd'),
+  'on' => config_get_path('installedpackages/netsnmp/config/0/enable_snmpd') == 'on',
+  'users' => $users, 'link' => $link, 'rule' => $rule, 'bare' => $bare,
+  'logs' => config_path_enabled('syslog'), 'all' => config_path_enabled('syslog', 'logall'), 'to' => $to,
+  'busy' => is_process_running('pkg-static') || is_process_running('pkg')]);
+"""  # fmt: skip
+    INSTALL = """mwexec_bg('/usr/local/sbin/pkg-static install -y ' . escapeshellarg($in['plugin']));
+stratum_say(['ok' => true]);
+"""
+    WRITE = """$at = 'installedpackages/netsnmpusers/config';
+$users = [];
+foreach (stratum_rows($at) as $u) {
+  // The package makes a user that may write without a password. Not once SNMP is on.
+  if ($in['agent'] && ($u['username'] ?? '') == 'manager' && ($u['description'] ?? '') == 'manager') {
+    $u['rorwuser'] = 'rouser'; $u['minseclevusm'] = 'priv';
+  }
+  if (($u['username'] ?? '') != $in['name']) { $users[] = $u; }
+}
+if ($in['user']) {
+  $users[] = ['username' => $in['name'], 'snmpv3_type' => 'user', 'description' => 'Stratum', 'rorwuser' => 'rouser',
+    'baseoid' => '', 'authtype' => 'SHA', 'password' => $in['new'][0], 'privacyprotocol' => 'AES',
+    'passphrase' => $in['new'][1], 'minseclevusm' => 'priv'];
+}
+config_set_path($at, $users);
+if ($in['agent'] !== null) {
+  config_set_path('installedpackages/netsnmp/config/0/enable_snmpd', $in['agent'] ? 'on' : '');
+  if ($in['agent'] && !stratum_rows('installedpackages/netsnmp/config/0/row')) {
+    config_set_path('installedpackages/netsnmp/config/0/row', [['transport' => 'udp', 'ipaddress' => '', 'snmpport' => '161']]);
+  }
+}
+$rules = array_values(array_filter(stratum_rows('filter/rule'), function ($r) { return !stratum_mine($r); }));
+foreach (array_reverse($in['rule']) as $n => $ip) {
+  array_unshift($rules, ['type' => 'pass', 'interface' => $in['link'], 'ipprotocol' => 'inet', 'protocol' => 'udp',
+    'source' => ['address' => $ip], 'destination' => ['address' => $in['address'], 'port' => '161'],
+    'descr' => 'Stratum SNMP', 'tracker' => (string) ((int) microtime(true) + $n), 'created' => make_config_revision_entry()]);
+}
+config_set_path('filter/rule', $rules);
+foreach ($in['syslog'] as $k => $v) {
+  if (in_array($k, ['enable', 'logall', 'remoteserver', 'remoteserver2', 'remoteserver3'])) { config_set_path("syslog/$k", $v); }
+}
+write_config('Stratum');
+stratum_snmp();
+filter_configure();
+if ($in['syslog']) { system_syslogd_start(); }
+stratum_say(['ok' => true]);
+"""  # fmt: skip
+    LOGGING = """$rules = stratum_rows('filter/rule');
+foreach ($rules as &$r) {
+  if (!stratum_mine($r) && !isset($r['disabled'])) { $r['log'] = true; }
+}
+unset($r);
+config_set_path('filter/rule', $rules);
+write_config('Stratum: log the traffic of the rules');
+filter_configure();
+stratum_say(['ok' => true]);
+"""
+
+    @contextlib.asynccontextmanager
+    async def open(self):
+        async with web(self) as self.client:
+            token = self.token(await self.client.get("/"))
+            r = await self.client.post("/index.php", data={"__csrf_magic": token, "usernamefld": self.user, "passwordfld": self.password, "login": "Sign In"})  # fmt: skip
+            if r.status_code not in (302, 303):
+                raise Login("pfSense refuses this user name and password.")
+            try:
+                yield self
+            finally:
+                with contextlib.suppress(Problem, httpx.HTTPError):
+                    await self.client.post("/index.php", data={"__csrf_magic": self.token(await self.client.get("/diag_command.php")), "logout": ""})  # fmt: skip
+
+    def token(self, page):
+        found = self.TOKEN.search(page.text)
+        if not found:
+            raise Problem("The page of pfSense looks different than expected. Its administrator needs the right to open Diagnostics, Command Prompt.")  # fmt: skip
+        return html.unescape(found[1])
+
+    async def call(self, script, **data):
+        """What one of the scripts says. They are fixed; ``data`` goes along encoded."""
+        token = self.token(await self.client.get("/diag_command.php"))
+        code = self.START.replace("%s", base64.b64encode(json.dumps(data).encode()).decode()) + script  # fmt: skip
+        r = await self.client.post("/diag_command.php", files={k: (None, v) for k, v in {"__csrf_magic": token, "txtPHPCommand": code, "submit": "EXECPHP"}.items()}, timeout=40)  # fmt: skip
+        found = re.search(r"STRATUM\[([A-Za-z0-9+/=]+)\]", r.text)
+        if r.status_code != 200 or not found:
+            raise Refused("pfSense did not carry out the setup. The account must be an administrator with access to all pages.")  # fmt: skip
+        said = json.loads(base64.b64decode(found[1]))
+        if said.get("old"):
+            raise Problem("Stratum sets up pfSense CE 2.7 and pfSense Plus 23.01 or later. Update it, or set it up by hand.")  # fmt: skip
+        return said
+
+    async def plan(self):
+        f = await self.call(self.READ, address=self.address, plugin=self.PLUGIN)
+        self.about = {"model": f["model"] or "pfSense", "serial": f["serial"] or None, "release": f["release"], "hostname": f["hostname"]}  # fmt: skip
+        self.lines, self.todo, self.found = [], {}, f
+        if f["built_in"]:
+            raise Problem("The SNMP service built into pfSense is on. It speaks only the old version without encryption, and another system may use it. Turn it off under Services, SNMP, then check again.")  # fmt: skip
+        if not f["link"]:
+            raise Problem(f"No interface of this pfSense has the address {self.address}. Use the address of the interface that faces the site.")  # fmt: skip
+        if f["plugin"]:
+            self.say("plugin", "ready", "The package net-snmp is installed.")
+        else:
+            self.todo["plugin"] = True
+            self.say("plugin", "change", "Install pfSense's own package net-snmp, which can encrypt SNMP.")  # fmt: skip
+        there = NAME in f["users"]
+        self.todo["there"] = there
+        self.say("user", "change", f"Replace the SNMP user {NAME}, which is already there." if there else f"Create the read-only SNMPv3 user {NAME}, with SHA-1, AES and passwords made by Stratum.")  # fmt: skip
+        self.say("agent", "ready" if f["on"] else "change", "Net-SNMP is on." if f["on"] else "Turn on Net-SNMP.")  # fmt: skip
+        right = sorted(f["rule"]) == sorted(self.relays)
+        self.say("policy", "ready" if right else "change", "The firewall rule Stratum SNMP is there." if right else f"Add the firewall rule Stratum SNMP: SNMP to the firewall from {', '.join(self.relays)} only.")  # fmt: skip
+        self.todo["syslog"], self.todo["back"] = {}, {}
+        if self.no_logs():
+            return
+        aim = f"{self.log['address']}:{self.log['port']}"
+        keys = ("remoteserver", "remoteserver2", "remoteserver3")
+        same = {aim, self.log["address"]} if self.log["port"] == 514 else {aim}
+        free = next((k for k, v in zip(keys, f["to"], strict=True) if not v), None)
+        if f["logs"] and f["all"] and same & set(f["to"]):
+            self.say("syslog", "ready", f"Logs already go to the Stratum Relay at {self.where()}.")  # fmt: skip
+        elif not free and not same & set(f["to"]):
+            self.say("syslog", "skip", "All three remote log servers are in use. Free one under Status, System Logs, Settings.")  # fmt: skip
+        else:
+            if not same & set(f["to"]):
+                self.todo["syslog"][free], self.todo["back"][free] = aim, ""
+            for key, on in (("enable", f["logs"]), ("logall", f["all"])):
+                if not on:
+                    self.todo["syslog"][key], self.todo["back"][key] = True, False
+            others = " The servers in use get every kind of log too." if f["logs"] and not f["all"] and any(f["to"]) else ""  # fmt: skip
+            self.say("syslog", "change", f"Send all logs to the Stratum Relay at {self.where()}.{others}")  # fmt: skip
+        self.many(f["bare"])
+
+    async def put(self, **data):
+        await self.call(self.WRITE, **{"name": NAME, "address": self.address, "link": self.found["link"], "new": self.new, **data})  # fmt: skip
+
+    async def write(self):
+        if self.todo.get("plugin"):
+            await self.call(self.INSTALL, plugin=self.PLUGIN)
+            self.lost += " The package net-snmp may be installed now."
+            self.job = 1
+            return
+        self.kept["auth"] = "sha"  # the strongest the package offers
+        if self.todo["there"]:
+            self.lost += f" The former SNMP user {NAME} is gone."
+        on, rule = self.found["on"], self.found["rule"]
+
+        async def back():
+            await self.put(user=False, agent=None if on else False, rule=rule, syslog=self.todo["back"])  # fmt: skip
+
+        self.undo.append(back)
+        await self.put(user=True, agent=None if on else True, rule=self.relays, syslog=self.todo["syslog"])  # fmt: skip
+
+    async def traffic(self):
+        await self.call(self.LOGGING)
+        return "Every rule logs its traffic."
+
+    async def ready(self):
+        """The package is installed: the rest of the setup, which was reviewed with it."""
+        end = asyncio.get_running_loop().time() + 25
+        while True:
+            f = await self.call(self.READ, address=self.address, plugin=self.PLUGIN)
+            if f["plugin"] and not f["busy"]:
+                break
+            if not f["busy"]:
+                raise Problem("pfSense could not install the package net-snmp. System, Package Manager there shows why; it may need an update first.")  # fmt: skip
+            if asyncio.get_running_loop().time() > end:
+                return False
+            await asyncio.sleep(PAUSE)
+        await self.plan()
+        await self.write()
+        return True
+
+
 MAKES = {
     "fortigate": FortiGate,
     "panos": PaloAlto,
@@ -1352,6 +1754,7 @@ MAKES = {
     "checkpoint": CheckPoint,
     "opnsense": OpnSense,
     "sophos": Sophos,
+    "pfsense": PfSense,
 }
 
 
@@ -1385,51 +1788,12 @@ def done(lines):
 async def _work(make, platform, opener, finish):
     """Set the firewall up, or go on after "apply" ended early. Raises Problem with the
     changes taken back. Leaves make.job set while there is more to come."""
-    task = make.task
     try:
         async with asyncio.timeout(FORWARD):
-            if finish:
-                make.kept = dict(task["kept"])
-                make.job = task["job"]
-                make.lines = [dict(x) for x in task["lines"]]
-                if isinstance(make, Srx):
-                    make.undo = [None]
-                else:
-                    try:
-                        async with make.open():
-                            if not await make.ready():
-                                return
-                    except GONE:
-                        if isinstance(make, PaloAlto):
-                            return  # its web server restarts in a commit. Asked again.
-                        raise
-                make.job = None
-            else:
-                async with make.open():
-                    await make.plan()
-                    if setup.digest(make.lines) != task["approve"]:
-                        raise Problem("The firewall was changed since you checked it. Check it again.")  # fmt: skip
-                    await make.write()
-                if make.job:
-                    return
-            good, why = await answers(make, platform, opener)
-            if not good and not task.get("partial") and not isinstance(make, PaloAlto):
-                raise Problem("SNMP does not work yet. " + why)
-            saved = True
-            if type(make).settle is not Make.settle:
-                try:
-                    async with make.open():
-                        await make.settle()
-                except (Problem, *GONE):
-                    if not make.saves:
-                        raise
-                    saved = False
-            make.lines = done(make.lines)
-            if not saved:
-                text = "Everything is set up, but the firewall did not save it. Save its configuration there, or a restart undoes it."  # fmt: skip
-                make.lines = [line("commit", "fail", text) if x["part"] == "commit" else x for x in make.lines]  # fmt: skip
-            make.say("snmp", *(("done", "SNMP answers with the new user.") if good else ("fail", why)))  # fmt: skip
-            return
+            await _forward(make, platform, opener, finish)
+        if not make.job:
+            await _traffic(make)
+        return
     except Problem as exc:
         problem = str(exc)
         if not make.undo and not make.lost:
@@ -1455,6 +1819,72 @@ async def _work(make, platform, opener, finish):
         else f"Stratum could not take all of its changes back. Look for {NAME} on the firewall."
     )
     raise Problem(f"{problem} {said}{make.lost}")
+
+
+async def _forward(make, platform, opener, finish):
+    """The way there, without the way back."""
+    task = make.task
+    if finish:
+        make.kept = dict(task["kept"])
+        make.job = task["job"]
+        make.lines = [dict(x) for x in task["lines"]]
+        if isinstance(make, Srx):
+            make.undo = [None]
+        else:
+            try:
+                async with make.open():
+                    if not await make.ready():
+                        return
+            except GONE:
+                if isinstance(make, PaloAlto):
+                    return  # its web server restarts in a commit. Asked again.
+                raise
+        make.job = None
+    else:
+        async with make.open():
+            await make.plan()
+            if setup.digest(make.lines) != task["approve"]:
+                raise Problem("The firewall was changed since you checked it. Check it again.")  # fmt: skip
+            await make.write()
+        if make.job:
+            return
+    good, why = await answers(make, platform, opener)
+    if not good and not task.get("partial") and not isinstance(make, PaloAlto):
+        raise Problem("SNMP does not work yet. " + why)
+    saved = True
+    if type(make).settle is not Make.settle:
+        try:
+            async with make.open():
+                await make.settle()
+        except (Problem, *GONE):
+            if not make.saves:
+                raise
+            saved = False
+    make.lines = done(make.lines)
+    if not saved:
+        text = "Everything is set up, but the firewall did not save it. Save its configuration there, or a restart undoes it."  # fmt: skip
+        make.lines = [line("commit", "fail", text) if x["part"] == "commit" else x for x in make.lines]  # fmt: skip
+    make.say("snmp", *(("done", "SNMP answers with the new user.") if good else ("fail", why)))  # fmt: skip
+
+
+async def _traffic(make):
+    """The logging of the rules, last. What goes wrong here is said and undoes nothing."""
+    at = next((i for i, x in enumerate(make.lines) if x["part"] == "traffic" and x["state"] == "done"), None)  # fmt: skip
+    if at is None:
+        return
+    if not make.wanted:
+        said = line("traffic", "skip", "Left as it is, as you chose.")
+    elif not make.late:
+        return
+    else:
+        try:
+            async with asyncio.timeout(LOGGING), make.open():
+                said = line("traffic", "done", await make.traffic())
+        except Problem as exc:
+            said = line("traffic", "fail", str(exc))
+        except Exception:  # noqa: BLE001 - everything else is set up and stays
+            said = line("traffic", "fail", "The firewall stopped answering before every rule was done. Turn on logging in the others there.")  # fmt: skip
+    make.lines[at] = said
 
 
 async def run(address, account, task, transport=None, opener=None):

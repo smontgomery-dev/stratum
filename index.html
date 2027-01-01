@@ -52,6 +52,7 @@
   <script defer src="./compliance.js"></script>
   <script defer src="./device_tests.js"></script>
   <script defer src="./approvals.js"></script>
+  <script defer src="./service_accounts.js"></script>
   <script defer src="./rotation.js"></script>
   <script defer src="./audit_log.js"></script>
   <script defer src="./commands.js"></script>
@@ -97,6 +98,7 @@
   <script defer src="./wifi_health.js"></script>
   <script defer src="./quarantine.js"></script>
   <script defer src="./auto_quarantine.js"></script>
+  <script defer src="./quarantine_network.js"></script>
   <script defer src="./replacement.js"></script>
   <script defer src="./netsearch.js"></script>
   <script defer src="./notes.js"></script>
@@ -308,7 +310,7 @@
         <details class="nav-group nav-more" data-more="ops">
           <summary title="Configuration"><i data-icon="configure"></i><span>Configuration</span><small class="nav-sum" hidden></small><i data-icon="right"></i></summary>
           <button class="admin" data-page="approvals" title="Approvals"><i data-nav-icon="approvals"></i><span>Approvals</span><small id="approval-count" hidden></small></button>
-          <button class="admin" data-page="switch-passwords" title="Switch passwords"><i data-nav-icon="switch-passwords"></i><span>Switch passwords</span></button>
+          <button class="admin" data-page="switch-passwords" title="Device logins"><i data-nav-icon="switch-passwords"></i><span>Device logins</span></button>
           <button class="admin" data-page="backups" title="Config backups"><i data-nav-icon="backups"></i><span>Config backups</span></button>
           <button class="admin" data-page="alerts" title="Alerts"><i data-nav-icon="alerts"></i><span>Alerts</span></button>
           <button class="admin" data-page="compliance" title="Compliance"><i data-nav-icon="compliance"></i><span>Compliance</span></button>
@@ -589,12 +591,17 @@
           </div>
           <label class="enroll-more"><input type="checkbox" id="forti-none">Add it without an API key</label>
         </div>
+        <div id="enroll-own" hidden>
+          <label class="enroll-more"><input type="checkbox" id="own-account" checked>Let Stratum make its own account</label>
+          <p>Needs administrator rights. Stratum then forgets this sign-in, and changes its own password by itself.</p>
+        </div>
         <div id="enroll-guidance"><i data-icon="shield"></i><span id="protocol"></span></div>
       </section>
       <section id="enroll-review" hidden>
         <div id="enroll-summary"></div>
         <p id="enroll-result"></p>
-        <label class="enroll-more"><input type="checkbox" id="enroll-another">Add another switch at this site</label>
+        <label class="enroll-more" hidden><input type="checkbox" id="enroll-unifi-logs" checked>Send its logs to the Stratum Relay of this site. Stratum enters it in UniFi as the syslog server</label>
+        <label class="enroll-more" id="enroll-more"><input type="checkbox" id="enroll-another">Add another switch at this site</label>
       </section>
       <div id="connection-test" hidden>
         <div class="check-head">
@@ -613,6 +620,7 @@
   </dialog>
   <dialog id="unifi-hosted" aria-labelledby="uh-title"><form id="uh-body" method="dialog" novalidate></form></dialog>
   <dialog id="site-vpn" aria-labelledby="sv-title"><form id="sv-body" method="dialog" novalidate></form></dialog>
+  <dialog id="quarantine-network" aria-labelledby="qn-title"><form id="qn-body" method="dialog" novalidate></form></dialog>
   <dialog id="add-firewall" aria-labelledby="af-title"><form id="af-body" method="dialog" novalidate></form></dialog>
   <dialog id="watchguard-setup" aria-labelledby="wg-title"><form id="wg-body" method="dialog" novalidate></form></dialog>
   <dialog id="meraki-networks" aria-labelledby="mk-title"><form id="mk-body" method="dialog" novalidate></form></dialog>

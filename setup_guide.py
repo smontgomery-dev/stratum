@@ -24,17 +24,20 @@ STEPS = (
     "connector",
     "devices",
     "alerts",
+    "quarantine",
     "backups",
     "logs",
     "people",
     "account",
 )
-OPTIONAL = {"connector", "alerts", "backups", "logs", "people"}
+OPTIONAL = {"connector", "alerts", "quarantine", "backups", "logs", "people"}
 
 
 class Change(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    step: Literal["connector", "alerts", "backups", "logs", "people"] | None = None
+    step: (
+        Literal["connector", "alerts", "quarantine", "backups", "logs", "people"] | None
+    ) = None
     skipped: bool = True
     hidden: bool | None = None
 
@@ -118,6 +121,11 @@ def read(c, user):
         "connector": bool(paired),
         "devices": bool(answered),
         "alerts": delivers,
+        "quarantine": bool(
+            number(
+                "SELECT 1 FROM quarantine_networks WHERE tenant=:t AND state='ready' LIMIT 1"
+            )
+        ),
         "backups": bool(backups),
         "logs": bool(logs),
         "people": bool(people),

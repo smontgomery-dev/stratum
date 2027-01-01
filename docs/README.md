@@ -53,6 +53,7 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [firewall-config.md](firewall-config.md) — change a firewall from Stratum, and open its own web page through it.
 - [firewall-rules.md](firewall-rules.md) — Firewall rules: unused, hidden and too open FortiGate policies.
 - [segmentation.md](segmentation.md) — Segmentation: whether guest, camera and phone networks can reach servers, and the rules that close the gaps.
+- [quarantine-network.md](quarantine-network.md) — Quarantine network: the VLAN, network and policies Stratum adds to a firewall and the switches of a site, and what keeps the network online.
 - [site-to-site-vpn.md](site-to-site-vpn.md) — Site-to-site VPN: an IPsec tunnel between two firewalls with one button, what is added, and how it is taken back.
 - [client-vpn.md](client-vpn.md) — Client VPN: who is connected to Palo Alto, FortiGate, Cisco, Check Point and WatchGuard remote access VPN, the history, and the setup per vendor.
 - [flow-analysis.md](flow-analysis.md) — Overview › Flow analysis: top talkers, applications and conversations per interface from NetFlow, IPFIX and sFlow, with setup per vendor.
@@ -67,7 +68,8 @@ One line per guide. Screenshots (`*.png`) in this folder are referenced from the
 - [client-profiles.md](client-profiles.md) — Network › Clients, click a client: vendor from the MAC address, every IP address and user of a device, where it has been, its sign-ins, traffic and findings.
 - [auto-quarantine.md](auto-quarantine.md) — Clients recommended for quarantine on Monitoring, Alerts and the phone, why, and letting Stratum act by itself.
 - [client-quarantine.md](client-quarantine.md) — Quarantine a client from its profile: move it to an isolated VLAN, shut its port, or block it on the controller or at the firewall, with a timer, release and alerts.
-- [credential-rotation.md](credential-rotation.md) — Configuration › Switch passwords: change the login or the SNMP user on many switches, how each platform is kept from locking you out, and what to do when one switch needs you.
+- [service-accounts.md](service-accounts.md) — Configuration › Device logins: the account Stratum makes for itself on a device, and its new password every 15 days
+- [credential-rotation.md](credential-rotation.md) — Configuration › Device logins: change the login or the SNMP user on many switches, how each platform is kept from locking you out, and what to do when one switch needs you.
 - [dhcp-dns-agent.md](dhcp-dns-agent.md) — DHCP/DNS agent (Stratum Relay MSI role, pushes to the on-site Stratum Relay), client IPs, names and device types, and the client drill-down.
 - [logging.md](logging.md) — structured logging and the event catalog (checked by test_log_destinations).
 - [recommendations.md](recommendations.md) — rules engine and optional AI review (checked by test_recommendations).

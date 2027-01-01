@@ -255,6 +255,7 @@ const writeOptions = [
   ['ports','Port changes','Configure switch ports from the device page. Every change is reviewed, read back and undone if the switch did not take it. Cisco IOS, IOS XE and NX-OS, Arista EOS and Aruba CX. Also needed for Catalyst 9800 Wi-Fi changes. On by default.'],
   ['quarantine','Block clients on controllers and firewalls','Block a client on a Catalyst 9800, UniFi console or FortiGate. Stratum removes only its own entry on release. Quarantine by VLAN or port follows Port changes instead.'],
   ['logins','Password changes on switches','Change Stratum\'s password and SNMP user on many switches at once. The new one is tested before the old one goes, and the configuration is saved. Cisco, Arista EOS and Aruba CX (login password only).'],
+  ['service_accounts','Stratum\'s own accounts','Let Stratum make an administrator account for itself on a device and change its password by itself, every 15 days unless you choose otherwise. Only on devices an administrator chose. On by default.'],
   ['save_startup','Save to startup','Save the running configuration to startup from the device page.'],
   ['restart','Scheduled restarts','Schedule a restart in the site\'s time zone. Skipped if the device clock is off. Cisco, Arista, Juniper and Aruba CX.'],
   ['firmware','Scheduled software updates','Upload Catalyst 9000 images and schedule updates. A switch rolls back by itself if Stratum cannot confirm it.'],
@@ -272,7 +273,7 @@ function writesTab() {
   const forced = w.forced ? '<p class="report-note-muted">On for this whole installation (Stratum ChangeGuard).</p>' : '';
   return `<section class="panel writes-panel"><div class="panel-title"><h2>Device writes</h2>
       <span class="badge ${anyOn ? 'online' : 'stale'}">${anyOn ? 'On' : 'Off'}</span></div>
-    <div class="writes-body"><p>What administrators can change on devices. Port changes and the configure-mode console are on by default.</p>
+    <div class="writes-body"><p>What administrators can change on devices. Port changes, Stratum's own accounts and the configure-mode console are on by default.</p>
     ${writeOptions.map(([name,title,text])=>{
       const item = (w.writes || {})[name] || (name==='save_startup' ? w : {enabled:name==='ports'});
       return `<label class="writes-option"><input type="checkbox" data-write="${name}" ${item.enabled ? 'checked' : ''} ${w.forced || !platformAdmin ? 'disabled' : ''}>

@@ -924,6 +924,8 @@ def _claim_login(c, uid, row):
     are added here, on the way out: port_jobs holds none."""
     import credential_rotation
 
+    if credential_rotation.postponed(c, row):
+        return None
     if not credential_rotation.hold(c, uid):
         return None
     if not run(

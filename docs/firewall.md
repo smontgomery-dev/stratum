@@ -100,26 +100,31 @@ Every polled firewall also gets its interfaces with link state, RX/TX rate (the 
 
 | Make | What you give | What Stratum sets up |
 |---|---|---|
-| FortiGate | Admin sign-in, or an [API key](#fortigate-set-up-by-stratum) | An API administrator of its own, SNMP user and agent, SNMP on the interface, a free syslog server, and blocking clients if ticked |
+| FortiGate | Admin sign-in, or an [API key](#fortigate-set-up-by-stratum) | An API administrator of its own, SNMP user and agent, SNMP on the interface, a free syslog server, all sessions logged in every policy, and blocking clients if ticked |
 | Palo Alto Networks | Admin sign-in or API key | SNMP user and view, SNMP on the management port or the interface's management profile, syslog server, system and configuration logs, log forwarding for traffic and threats, commit |
 | Cisco ASA | Admin sign-in, and the enable password if it is another one | SNMP user and hosts, syslog host, level informational, `write memory` |
 | Cisco Meraki | API key | [Its own setup](meraki.md) |
-| [WatchGuard Firebox](#watchguard-set-up-by-stratum) | Admin sign-in | Its own administrator, SNMP, a policy and syslog |
-| Sophos Firewall | Admin sign-in. Turn on the API first and allow the Stratum Relay's address | SNMP user and agent, a local service rule for SNMP, a syslog server with every kind of log |
-| Juniper SRX | Admin sign-in | SNMP user and view, SNMP on the zone or interface, system and security logs, commit |
+| [WatchGuard Firebox](#watchguard-set-up-by-stratum) | Admin sign-in | Its own administrator, SNMP, a policy, syslog, and **Send a log message** in the policies |
+| Sophos Firewall | Admin sign-in. Turn on the API first and allow the Stratum Relay's address: Sophos has no way to do that from outside | SNMP user and agent, a local service rule for SNMP, a syslog server with every kind of log, and **Log firewall traffic** in the rules |
+| Juniper SRX | Admin sign-in | SNMP user and view, SNMP on the zone or interface, system and security logs, session logs in the policies, commit |
 | Check Point | Gaia admin sign-in of the gateway | SNMP user and agent, system logs. The rule for SNMP and the connection logs belong to your management server |
-| MikroTik | Admin sign-in | SNMP user, one input rule for SNMP, logs of firewall, DHCP, DNS and system |
-| OPNsense | API key and secret | The plugin `os-net-snmp`, SNMP user, a syslog target. A rule for SNMP on another interface than LAN is yours |
-| UniFi gateway | Its console | [The UniFi setup](unifi.md) |
-| Firepower (FTD), SonicWall, pfSense, Barracuda, others | An SNMP user you make | By hand, with the steps on the page |
+| MikroTik | Admin sign-in | SNMP user, one input rule for SNMP, logs of firewall, DHCP, DNS and system, one mangle rule that logs each new connection, and logging in the rules that block |
+| OPNsense | Admin sign-in, or API key and secret | The plugin `os-net-snmp`, SNMP user, a rule for SNMP, a syslog target, and **Log** in the rules |
+| pfSense CE 2.7, Plus 23.01 or later | Admin sign-in | The package `net-snmp`, SNMP user, a rule for SNMP, a remote log server, and logging in the rules |
+| UniFi gateway | The address and API key of its console | [The UniFi setup](unifi.md), then its syslog server |
+| Firepower (FTD), SonicWall, Barracuda, others | An SNMP user you make | By hand, with the steps on the page |
 
 - **The sign-in is used for the setup and not stored.** It is sent only after you compared the certificate or the SSH key. Afterwards Stratum reads with an SNMPv3 user whose passwords it made. An API key given for a FortiGate or a Palo Alto is kept, encrypted, because Stratum reads more with it.
 - **Nothing is written before the review**, and the firewall is read again before the first change. If a step fails, or SNMP does not answer, Stratum takes its changes back, says what it could not take back, and does not add the firewall. **Add it anyway** keeps them when only SNMP does not answer. A Palo Alto is added all the same once its commit is done.
-- SNMP uses SHA-256 and AES. Where a release refuses SHA-256, Stratum uses SHA-1. OPNsense's plugin always uses SHA-1.
-- A commit on a Palo Alto and the plugin on OPNsense can take some minutes. Keep the window open until then. If you close it, the firewall may be set up but is not added: add it again. Junos takes the setup back by itself after five minutes unless Stratum confirmed it.
+- SNMP uses SHA-256 and AES. Where a release refuses SHA-256, Stratum uses SHA-1. OPNsense and pfSense always use SHA-1.
+- A commit on a Palo Alto and the plugin on OPNsense or pfSense can take some minutes. Keep the window open until then. If you close it, the firewall may be set up but is not added: add it again. Junos takes the setup back by itself after five minutes unless Stratum confirmed it.
 - Stratum refuses, and says why: a Palo Alto run by Panorama, with several virtual systems, or with changes of others waiting for a commit; an ASA with several contexts or a standby unit; an SRX that somebody else is configuring.
 - It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **Set up by hand** is always there.
-- Stratum does not change what your rules allow. To see allowed traffic, the rules have to log it.
+- **Logging in the rules is turned on last.** It never changes what a rule allows or denies. Untick **Log the traffic of the rules** in the review to leave it alone. When a rule refuses it, the rest of the setup stays and the last step names what is left. Taking a setup back does not reach this step, because it runs only after everything else worked. A Palo Alto and an SRX get it in the same commit as the rest.
+- What logs already, and where it goes, stays as it is. Syslog servers in use are never replaced without asking.
+- **pfSense** has no API. Stratum signs in to its web page and runs fixed scripts on **Diagnostics › Command Prompt**, with pfSense's own functions. It refuses when the SNMP service built into pfSense is on, because that one has no encryption and another system may use it.
+- **OPNsense** rules made before 26.1 cannot be changed from outside. The review says how many there are.
+- **UniFi**: after the console is added, Stratum enters the Stratum Relay as its syslog server with every kind of log, unless another server is there. Only for a console at the site that is read with an API key, not through Ubiquiti's cloud or a hosted controller. It uses an API of UniFi Network that Ubiquiti does not document.
 
 **Not tried on real firewalls.** Built from the vendors' documentation and tested against simulated ones (`test_firewall_setup.py`). Try a spare firewall of each make first.
 
@@ -141,7 +146,7 @@ With an admin sign-in Stratum makes the API administrator itself: see [above](#a
 - An SNMP user `stratum` that is already there gets new passwords, which cannot be taken back. The review says so.
 - A site without a Stratum Relay gets no logs. The key is then not limited to one address: add a trusted host yourself.
 - It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **Set up by hand** asks for the SNMP user and the API key, and shows the syslog commands in its last step.
-- To see allowed traffic, set **Log Allowed Traffic** to **All Sessions** in your policies. Stratum does not change policies.
+- With an API key Stratum does not change policies, because the key may only read them. To see allowed traffic, set **Log Allowed Traffic** to **All Sessions** there. With an admin sign-in Stratum does it.
 - The key needs **Read/Write** on **System**, **Network** and **Log & Report** only for the setup. The last step has commands that lower them to read. Changing firewall rules, configuring FortiSwitch ports and backing up the configuration need more rights than this profile has: see [firewall-config.md](firewall-config.md), [fortinet.md](fortinet.md) and [config-backups.md](config-backups.md).
 - **Not tried on a real FortiGate.** Built from Fortinet's documentation and tested against a simulated one (`test_fortigate_setup.py`). Try it on a spare FortiGate first.
 
@@ -167,19 +172,20 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 | Service account | `stratum`, a new Device Administrator with a password made by Stratum |
 | SNMP | Version 3 with the user `stratum`, SHA-1, DES and passwords made by Stratum. SHA-1 and DES are the strongest a Firebox offers. It has one SNMP sign-in only, so another system that reads it over SNMP stops working |
 | Policy | `Stratum-SNMP`: SNMP to the Firebox from the site's Stratum Relays only |
-| Logs | The site's Stratum Relay as syslog server 1. When a syslog server is in use, you choose the number, or no logs |
+| Logs | The site's Stratum Relay in the first free one of the three syslog servers. You choose only when all are in use, or when the Firebox does not say which are |
+| Policies | **Send a log message** in every policy, after everything else works |
 
 - The Firebox is read again before the first change, and read back after the last. The service account is made last. If a step fails, or SNMP does not answer, Stratum takes back what it did and does not add the firewall. A service account that does not work is disabled, because the command line cannot delete one. The message names what is left, and what the Firebox answered. The former SNMP sign-in, and what a replaced syslog server held, cannot be put back; the review says so. **Add it anyway** keeps the changes when only SNMP does not answer.
 - An account `stratum` that is already on the Firebox stays as it is. Stratum then makes `stratum-2`, and so on. One that is left from an earlier try can be deleted under **System › Users and Roles**.
-- A Firebox that refuses the syslog command is still added. The last step then says what to enter under **System › Logging › Syslog Server**.
+- When a Firebox refuses the syslog command, Stratum asks it with `?` how it wants the command and uses that. If that does not work either, the Firebox is still added. The last step then says what to enter under **System › Logging › Syslog Server**.
 - **It must be locally managed.** A Firebox that takes its settings from a WatchGuard Management Server is refused. One managed in WatchGuard Cloud gets its settings from there, and Stratum cannot tell: set it up by hand in WatchGuard Cloud.
 - It needs Fireware 12.4 or later, and the policy **WatchGuard** has to allow TCP 4118 from the Stratum Relay. In a FireCluster, use the address of the cluster, not of a member. By default only one Device Administrator can be signed in for changes: sign out elsewhere first.
-- Fireware's command line sends syslog to UDP 514 only. With a Stratum Relay on another port, the review skips the logs: set the port by hand under **System › Logging › Syslog Server**.
+- WatchGuard documents no syslog port for the command line. With a Stratum Relay on another port than 514, Stratum tries and checks it. If the Firebox takes no port, set it by hand under **System › Logging › Syslog Server**, or move the relay to 514.
 - A logon disclaimer on the Firebox is accepted for you.
 - It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **Set up by hand** asks for the SNMP user instead.
-- To see allowed traffic, turn on **Send a log message** in the policies you care about. [Stratum Flare](flare.md#a-watchguard-firebox) stays a setup by hand.
+- [Stratum Flare](flare.md#a-watchguard-firebox) stays a setup by hand.
 
-**Change the passwords later.** On the page of the Firebox, **Access Stratum manages** shows when they were last changed, and **Change it now** gives the administrator and the SNMP user new ones. Only an administrator can do it, and nothing changes them on a schedule. Stratum keeps the new passwords beside the old ones until it has signed in with them. If the connection breaks in between, the page says so and **Find out** tries both. Nobody is ever shown a password.
+**Change the passwords later.** On the page of the Firebox, **Access Stratum manages** shows when they were last changed, and **Change it now** gives the administrator and the SNMP user new ones. Only an administrator can do it. Stratum also does it by itself every 15 days; set how often under **Configuration › Device logins** ([service-accounts.md](service-accounts.md)). Stratum keeps the new passwords beside the old ones until it has signed in with them. If the connection breaks in between, the page says so and **Find out** tries both. Nobody is ever shown a password.
 
 Removing the firewall from Stratum deletes the stored passwords, not the administrator `stratum` or the policy `Stratum-SNMP` on the Firebox. Delete those there.
 

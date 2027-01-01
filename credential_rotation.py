@@ -25,6 +25,10 @@ connector runs drivers.login_job. A job names its item, and the secrets are adde
 is handed out, so they are never in port_jobs. Off until a platform administrator turns it
 on in Settings › Device writes. With change approvals on, a second administrator approves
 the rotation as a whole.
+
+A rotation with service=1 belongs to service_accounts.py: a switch gets a new account of
+Stratum's own instead of a new password, and the login in use stays until that one works.
+So no switch has to wait for another, and a failure needs no decision.
 """
 
 from __future__ import annotations
@@ -54,7 +58,7 @@ SETTING = "logins"
 EVERY = 3
 MOST = 500  # switches in one rotation
 TOGETHER = 5  # switches at once, after the first one worked
-HOLD = 130  # no poll while a job runs, connector.LIMITS["port"] and a little more
+HOLD = 150  # no poll while a job runs, connector.LIMITS["port"] and a little more
 KEEP = 365 * 86400
 KEEP_SECRETS = 90 * 86400
 # When an unanswered change is looked at again. EOS first has to end its commit timer.
@@ -97,6 +101,19 @@ MESSAGES = {
     "gone": "The switch is no longer in Stratum.",
     "same": "The switch already uses this password.",
 }
+SERVICE_MESSAGES = {
+    "applied": "Stratum signs in with its own account, with a new password.",
+    "reverted": "The new account did not stay, so Stratum goes on with the login it had.",
+    "rejected": "The switch did not accept the new account, maybe because of its own password rules. Stratum goes on with the login it had.",
+    "refused": "The switch refused. The stored login needs full administrator rights ({hint}) to make an account. Nothing changed.",
+    "unproven": "The new account could not sign in, so Stratum removed it. The switch probably sends sign-ins to RADIUS or TACACS+.",
+    "unsaved": "The switch did not save its configuration, so a restart would have removed the new account. Stratum goes on with the login it had.",
+    "ssh_key": "Stratum has no confirmed SSH key for this switch. Confirm it in the Terminal setup on its page. Nothing changed.",
+    "unsupported": "Stratum cannot make an account on this switch. Nothing changed.",
+    "unconfirmed": "Stratum lost contact during the change and is finding out which account works.",
+    "locked": "Neither the new account nor the login before it works. Somebody may have changed them on the switch. Stratum keeps trying the new one. Show password has both; or enter a working login with Edit.",
+    "off": "Stratum's own accounts were turned off before this was sent. Nothing changed.",
+}
 SNMP_MESSAGES = {
     "applied": "The switch answers with the new secrets.",
     "reverted": "The switch did not answer with the new secrets, so the old ones are back and work.",
@@ -114,6 +131,7 @@ NOT_SAVED = (
     "The switch did not confirm that it saved this. After a restart it may have the old "
     "password again. Use Save to startup on its page."
 )
+LEFT_OWN = "The account {name}, which Stratum no longer uses, may still be on the switch. Remove it there."
 LEFT = "The temporary account {name} is still on the switch. Remove it there."
 CLASSES = (r"[a-z]", r"[A-Z]", r"[0-9]", r"[._+=@:/!-]")
 RULE = (
@@ -336,16 +354,36 @@ def _chosen(c, user, uids):
     return [rows[u] for u in uids]
 
 
-def _create(c, user, kind, rows, *, reason, secret=None, generated=False):
+def _setting(rotation):
+    """The device write that allows this rotation."""
+    return service_accounts.SETTING if rotation["service"] else SETTING
+
+
+def _create(
+    c,
+    user,
+    kind,
+    rows,
+    *,
+    reason,
+    secret=None,
+    generated=False,
+    service=False,
+    waits=None,
+):
+    """waits=False: no approval, for what was approved with the account itself."""
     t = now()
     run(c, "DELETE FROM credential_rotations WHERE created<:t", t=t - KEEP)
     sites = {r["site"] for r in rows}
     rid = secrets.token_hex(12)
-    waits = approvals.required(c, user["tenant"])
+    if waits is None:
+        waits = approvals.required(c, user["tenant"])
     run(
         c,
         """INSERT INTO credential_rotations(id,tenant,site,kind,state,actor,reason,
-        generated,created,secret) VALUES(:id,:t,:s,:k,:st,:a,:r,:g,:now,:x)""",
+        generated,created,secret,service)
+        VALUES(:id,:t,:s,:k,:st,:a,:r,:g,:now,:x,:service)""",
+        service=int(service),
         id=rid,
         t=user["tenant"],
         s=next(iter(sites)) if len(sites) == 1 else None,
@@ -369,6 +407,11 @@ def _create(c, user, kind, rows, *, reason, secret=None, generated=False):
             p=position,
         )
     what = "New login password" if kind == "login" else "New SNMP secrets"
+    if service:
+        days = service_accounts.every(c, user["tenant"])
+        what = "Account of Stratum's own" + (
+            f", with a new password every {days} days," if days else ""
+        )
     count = f"{len(rows)} switch{'es' * (len(rows) > 1)}"
     if waits:
         asked = approvals.ask(
@@ -401,7 +444,14 @@ def _create(c, user, kind, rows, *, reason, secret=None, generated=False):
     audit(
         c,
         user,
-        f"Switch {'password' if kind == 'login' else 'SNMP user'} rotation "
+        (
+            "Service account"
+            if service
+            else "Switch password"
+            if kind == "login"
+            else "Switch SNMP user"
+        )
+        + " rotation "
         + ("requested" if waits else "started"),
         f"{rid} {count}",
         next(iter(sites)) if len(sites) == 1 else None,
@@ -490,8 +540,10 @@ def _items(c, rid):
     )
 
 
-def _halted(items):
+def _halted(rotation, items):
     """The switches that keep a rotation from going on."""
+    if rotation["service"]:
+        return []
     return [
         i
         for i in items
@@ -566,13 +618,15 @@ def _dispatch(c, rid):
         ):
             _send(c, rotation, item, check=True)
     items = _items(c, rid)
-    if not config_save.enabled(c, SETTING):
+    if rotation["service"] and service_accounts.quiet(rotation["created"]):
+        return  # Left over from before an upgrade that may still be taken back.
+    if not config_save.enabled(c, _setting(rotation)):
         for item in items:
             _set(c, item, "queued", "skipped", code="off", finished=t)
     elif rotation["kind"] == "snmp" and not _pending(c, rotation, create=True):
         for item in items:
             _set(c, item, "queued", "skipped", code="snmp_missing", finished=t)
-    elif not _halted(items):
+    elif not _halted(rotation, items):
         room = TOGETHER if any(i["state"] == "done" for i in items) else 1
         room -= sum(i["state"] == "sending" for i in items)
         for item in items:
@@ -620,6 +674,27 @@ def hold(c, uid):
     )
 
 
+def postponed(c, row):
+    """Put off a queued change of a service account from before this start: an upgrade that
+    is taken back would restore a database that never saw the new password."""
+    job = json.loads(row["job"])
+    created = run(
+        c,
+        """SELECT r.created FROM credential_items i JOIN credential_rotations r
+        ON r.id=i.rotation WHERE i.id=:i AND r.service=1""",
+        i=job["item"],
+    ).scalar()
+    if job["check"] or created is None or not service_accounts.quiet(created):
+        return False
+    run(
+        c,
+        "UPDATE port_jobs SET requested=:t WHERE id=:i AND state='queued'",
+        t=service_accounts.STARTED + service_accounts.QUIET,
+        i=row["id"],
+    )
+    return True
+
+
 def order(c, uid, job):
     """The job as the poller needs it, with its secrets, or None when it is no longer
     wanted."""
@@ -631,7 +706,7 @@ def order(c, uid, job):
     rotation = item and _rotation(c, item["rotation"])
     if not item or item["state"] != "sending" or item["device"] != uid:
         return None
-    if not job["check"] and not config_save.enabled(c, SETTING):
+    if not job["check"] and not config_save.enabled(c, _setting(rotation)):
         return None
     if rotation["kind"] == "snmp":
         held = _pending(c, rotation)
@@ -661,6 +736,16 @@ def order(c, uid, job):
                 "new": shared["password"] if shared else generate(),
                 "spare": _spare(),
             }
+            if rotation["service"] and (held := _locked(c, uid, login)):
+                # Try the account of the last change again before making another.
+                kept = held | {"resumed": True}
+            elif rotation["service"]:
+                name = drivers.account(login[0])[0]
+                kept["spare"] = None
+                kept["name"] = "stratum-" + secrets.token_hex(2)
+                kept["made"] = kept["name"] + login[0][len(name) :]
+                # Only an account Stratum made itself is removed afterwards.
+                kept["drop"] = service_accounts.earlier(c, uid, name)
             # Stored before it is sent: whatever happens next, it is known.
             run(
                 c,
@@ -669,7 +754,32 @@ def order(c, uid, job):
                 i=item["id"],
             )
         out = {"kind": "login", "password": kept["new"], "spare": kept["spare"]}
-    return out | {"check": job["check"]}
+        if rotation["service"]:
+            import routing
+
+            out = {
+                "kind": "account",
+                "name": kept["name"],
+                "password": kept["new"],
+                "drop": kept["drop"],
+                "host_key": routing.host_key(c, uid),
+            }
+    resumed = rotation["service"] and bool(kept.get("resumed"))
+    return out | {"check": job["check"] or resumed}
+
+
+def _locked(c, uid, login):
+    """What the last change of a switch left when neither login worked, as long as the
+    stored login is still the one from then."""
+    text = run(
+        c,
+        """SELECT i.secret FROM credential_items i JOIN credential_rotations r
+        ON r.id=i.rotation WHERE i.device=:d AND i.state='locked' AND r.service=1
+        AND i.secret IS NOT NULL ORDER BY i.finished DESC LIMIT 1""",
+        d=uid,
+    ).scalar()
+    kept = _open(text)
+    return kept if kept and [kept["user"], kept["old"]] == list(login) else None
 
 
 # ---------------------------------------------------------------- results
@@ -702,12 +812,24 @@ def outcome(c, job, answer):
     check = json.loads(job["job"])["check"]
     kept = _open(item["secret"]) or {}
     known = {"applied", "reverted", "locked", "partial"}
+    if rotation["service"]:
+        known |= {"unsaved"}
     if not device:
         _set(c, item, "sending", "skipped", code="gone", finished=t, secret=None)
         return code
-    if code in ("unconfirmed", "lost") or (check and code not in known):
+    resumed = bool(kept.get("resumed"))
+    service = rotation["service"]
+    if (
+        code in ("unconfirmed", "lost")
+        or (check and code not in known)
+        # A switch can refuse a good login for a moment, and the one before it may be gone.
+        or (service and code == "locked")
+    ):
         tries = item["tries"] + 1
-        if tries > len(CHECKS):
+        if resumed:
+            # That was tried for hours already. What is known stays with the item before.
+            code = "locked" if code == "locked" else "unreachable"
+        elif tries > len(CHECKS):
             code = "locked"
         else:
             wait = CHECKS[tries - 1]
@@ -722,25 +844,45 @@ def outcome(c, job, answer):
             return code
     values = {"code": code, "saved": saved, "finished": t}
     if left and kept:
-        values["leftover"] = kept["spare"]["name"]
+        values["leftover"] = (
+            (kept["drop"] if code == "applied" else kept["name"])
+            if rotation["service"]
+            else kept["spare"]["name"]
+        )
     if code == "applied":
         state = "done"
-        if rotation["kind"] == "login":
+        if rotation["service"]:
+            _store_account(c, device, kept)
+        elif rotation["kind"] == "login":
             _store(c, device, kept)
         # Kept while a restart could bring the old password back.
-        if saved in ("saved", "not_needed"):
+        if saved in ("saved", "not_needed") or rotation["service"]:
             values["secret"] = None
-    elif code in SKIP:
+    elif code in SKIP or code == "ssh_key":
         state, values["secret"] = "skipped", None
     elif code == "locked":
         state = "locked"
     else:
         state, values["secret"] = "failed", None
-    if left and "secret" in values and state != "done":
+    if left and "secret" in values and state != "done" and not rotation["service"]:
         values["secret"] = item["secret"]
     _set(c, item, "sending", state, **values)
+    if service:
+        if code in ("applied", "reverted", "unsaved"):
+            # It is known now which login works.
+            run(
+                c,
+                """UPDATE credential_items SET secret=NULL WHERE device=:d
+                AND state='locked' AND rotation IN
+                (SELECT id FROM credential_rotations WHERE service=1)""",
+                d=device["id"],
+            )
+        text = _words(rotation, code, device["platform"])
+        service_accounts.outcome(c, device["id"], state, code, text, kept.get("name"))
     _release(c, device["id"], 0)
     what = "Switch password" if rotation["kind"] == "login" else "Switch SNMP user"
+    if rotation["service"]:
+        what = "Service account"
     log(
         c,
         rotation["actor"],
@@ -783,6 +925,40 @@ def _store(c, device, kept):
             x=_seal([held[0], kept["new"]]),
             i=device["id"],
         )
+
+
+def _store_account(c, device, kept):
+    """Stratum signs in with its new account from now on. A console that used the one
+    before it follows; one with a person's login stays as it is."""
+    run(
+        c,
+        "UPDATE devices SET secret=:x WHERE id=:i",
+        x=_seal([kept["made"], kept["new"]]),
+        i=device["id"],
+    )
+    held = _open(
+        run(
+            c, "SELECT secret FROM console_access WHERE device=:i", i=device["id"]
+        ).scalar()
+    )
+    if held and kept["drop"] and drivers.account(held[0])[0] == kept["drop"]:
+        run(
+            c,
+            "UPDATE console_access SET secret=:x WHERE device=:i",
+            x=_seal([kept["name"] + held[0][len(kept["drop"]) :], kept["new"]]),
+            i=device["id"],
+        )
+
+
+def _words(rotation, code, platform):
+    """What a result means, as a sentence."""
+    words = MESSAGES
+    if rotation["service"]:
+        words = MESSAGES | SERVICE_MESSAGES
+    elif rotation["kind"] == "snmp":
+        words = MESSAGES | SNMP_MESSAGES
+    hint = port_config.HINTS.get(platform, "") or "write access"
+    return words.get(code, "").format(hint=hint)
 
 
 def _finish(c, rid):
@@ -905,7 +1081,7 @@ def approved(c, row, payload):
     rotation = _rotation(c, payload["rotation"])
     if not rotation or rotation["state"] != "waiting":
         return "This rotation is no longer waiting."
-    if not config_save.enabled(c, SETTING):
+    if not config_save.enabled(c, _setting(rotation)):
         _cancel(c, rotation)
         return "Password changes are turned off in Settings › Device writes."
     run(
@@ -919,6 +1095,10 @@ def approved(c, row, payload):
 
 def _cancel(c, rotation):
     """Switches that were not started stay as they are. One under way is finished."""
+    if rotation["service"]:
+        for item in _items(c, rotation["id"]):
+            if item["state"] == "queued" and item["device"]:
+                service_accounts.stopped(c, item["device"])
     run(
         c,
         """UPDATE credential_items SET state='cancelled',finished=:t
@@ -1008,6 +1188,12 @@ def _shows(rotation, item, secret):
     out: list = []
     if rotation["kind"] != "login":
         return out
+    if rotation["service"]:
+        if kept and item["state"] == "locked":
+            out.append([f"New account {kept['name']}", kept["new"]])
+            before = drivers.account(kept["user"])[0]
+            out.append([f"The one before, {before}", kept["old"]])
+        return out
     if kept:
         if item["state"] == "done":
             out.append(["Password now", kept["new"]])
@@ -1064,20 +1250,17 @@ def reveal(user, rid, data):
 def _view(c, rotation, held):
     snmp = rotation["kind"] == "snmp"
     items = _items(c, rotation["id"])
-    words = {**MESSAGES, **SNMP_MESSAGES} if snmp else MESSAGES
     out = []
     for i in items:
         device = held.get(i["device"])
-        message = words.get(i["code"], "")
-        if message:
-            hint = port_config.HINTS.get(device["platform"], "") if device else ""
-            message = message.format(hint=hint or "write access")
-        if i["code"] == "locked" and not snmp and not i["secret"]:
+        message = _words(rotation, i["code"], device["platform"] if device else "")
+        if i["code"] == "locked" and not (snmp or rotation["service"] or i["secret"]):
             message = "Neither password worked. Check this switch on its console port."
         if i["state"] == "done" and i["saved"] not in ("saved", "not_needed", None):
             message += " " + NOT_SAVED
         if i["leftover"]:
-            message += " " + LEFT.format(name=i["leftover"])
+            left = LEFT_OWN if rotation["service"] else LEFT
+            message += " " + left.format(name=i["leftover"])
         out.append(
             {
                 "id": i["id"],
@@ -1098,7 +1281,7 @@ def _view(c, rotation, held):
             }
         )
     running = rotation["state"] == "running"
-    halted = running and bool(_halted(items))
+    halted = running and bool(_halted(rotation, items))
     idle = running and not any(i["state"] in OPEN for i in items)
     return {
         **{
@@ -1115,6 +1298,7 @@ def _view(c, rotation, held):
             )
         },
         "generated": bool(rotation["generated"]),
+        "service": bool(rotation["service"]),
         "items": out,
         "halted": halted,
         "can_continue": halted
@@ -1215,3 +1399,6 @@ def listing(user):
             ],
             "rotations": [_view(c, r, held) for r in rotations],
         }
+
+
+import service_accounts

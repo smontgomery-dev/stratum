@@ -239,6 +239,28 @@ def backup(c, device, words, *, failing):
     return True
 
 
+def service_account(c, device, words, *, failing):
+    """Stratum cannot change the password of its own account on a device, or can again
+    (service_accounts.py). Returns False when a maintenance window mutes it."""
+    row, quiet = _device_rule(c, device, "device")
+    if not row:
+        return True
+    if quiet and failing:
+        return False
+    emit(
+        c,
+        row.tenant,
+        row.site,
+        "device",
+        json.loads(row.channels),
+        f"{row.name} · {words}",
+        ref=f"service/{device}",
+        state="down" if failing else "up",
+        due=quiet,
+    )
+    return True
+
+
 def drift(c, device, words, *, failing):
     """A configuration change broke a baseline, or fixed it (compliance.py). In a
     maintenance window the message waits; drift fixed before the end is never sent."""

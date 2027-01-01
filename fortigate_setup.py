@@ -73,6 +73,9 @@ NEEDS = {
     # Site-to-site VPN (site_vpn_fortigate.py)
     "tunnel": "VPN",
     "routes": "Network",
+    # The quarantine network (quarantine_network_fortigate.py)
+    "vlan": "Network",
+    "dhcp": "Network",
 }
 
 
@@ -82,7 +85,7 @@ def seconds(task):
         import watchguard_setup
 
         return watchguard_setup.SECONDS
-    if task["op"].startswith(("firewall-", "vpn-")):
+    if task["op"].startswith(("firewall-", "vpn-", "qnet-")):
         import firewall_makes
 
         return firewall_makes.SECONDS
@@ -414,10 +417,23 @@ async def run(address, account, task, transport=None, opener=None):
         import flare_paloalto
 
         return await flare_paloalto.run(address, account, task, transport)
+    if task["op"].startswith("unifilogs-"):
+        import unifi_logs
+
+        return await unifi_logs.run(address, account, task, transport)
     if task["op"].startswith("unifi-"):
         import flare_unifi
 
         return await flare_unifi.run(address, account, task, transport)
+    if task["op"].startswith("qnet-"):  # the quarantine network of a site
+        import quarantine_network_fortigate
+        import quarantine_network_watchguard
+
+        ends = {
+            "fortigate": quarantine_network_fortigate,
+            "watchguard": quarantine_network_watchguard,
+        }
+        return await ends[task["make"]].run(address, account, task, transport)
     if task["op"].startswith("vpn-"):  # one end of a site-to-site tunnel
         import site_vpn_fortigate
         import site_vpn_opnsense

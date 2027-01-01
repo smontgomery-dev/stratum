@@ -8,6 +8,7 @@ the reference does not show it. Nothing here was captured from a device."""
 import asyncio
 import hashlib
 import json
+import shlex
 
 import asyncssh
 import pytest
@@ -48,6 +49,13 @@ class Firebox:
         self.locked = False
         self.seen: list = []
         self.agent = None
+        self.help: dict = {}  # what "?" prints after a command, and a form it takes
+        self.policies = {
+            "WatchGuard Web UI": {"log-message": False},
+            "Outgoing": {"log-message": False},
+            "Web out": {"log-message": False, "log-message-reports": False},
+        }
+        self.plain = False  # its list of syslog servers has no numbers
         self.shut = False  # lets no account named stratum in
         self.keep = False  # refuses to disable an account together with a password
 
@@ -92,11 +100,20 @@ class Firebox:
             command = (await process.stdin.readline()).strip()
             out(command + "\r\n")
             self.seen.append(command)
-            word = command.split()
+            word = shlex.split(command)
+            if command.endswith(" ?"):
+                out(self.help.get(command[:-2], "% Unrecognized command.") + "\r\n")
+                continue
             if command == "exit":
                 if not mode:
                     return process.exit(0)
                 mode.pop()
+                continue
+            if self.help.get("form") and command.startswith("log-setting"):
+                if command != self.help["form"]:
+                    out(self.error + "\r\n")
+                    continue
+                self.logs[1] = "192.0.2.5"
                 continue
             if command.startswith(self.refuse) and self.refuse:
                 out(self.error + "\r\n")
@@ -112,7 +129,7 @@ class Firebox:
                 mode.append("policy")
             elif word[0] == "rule" and mode[-1:] == ["policy"]:
                 rule = word[1]
-                draft = dict(self.rules.get(rule, {}))
+                draft = dict(self.policies.get(rule) or self.rules.get(rule, {}))
                 mode.append(rule)
             elif word[:2] == ["no", "rule"] and mode[-1:] == ["policy"]:
                 del self.rules[word[2]]
@@ -121,11 +138,16 @@ class Firebox:
                 draft = {"type": word[1], "from": source, "to": target}
             elif word[0] == "from" and len(mode) == 3:
                 draft["from"] = command[5:]
+            elif word[0] == "logging" and len(mode) == 3:
+                if word[1] in draft:
+                    draft[word[1]] = word[2] == "enable"
+                else:
+                    out("% Unrecognized command.\r\n")
             elif command == "firewall allowed" and len(mode) == 3:
                 draft["action"] = "allowed"
             elif command == "apply" and "policy" in mode:
                 if len(mode) == 3:
-                    self.rules[rule] = draft
+                    (self.policies if rule in self.policies else self.rules)[rule] = draft  # fmt: skip
             elif word[0] == "device-mgmt-user" and not mode:
                 if word[3] == "role":
                     self.users[word[1]][1] = word[4]
@@ -157,10 +179,20 @@ class Firebox:
         if what == "snmp":
             return f"version v3 user {self.snmp[0]}" if self.snmp else "SNMP polling disabled"  # fmt: skip
         if what == "rule":
-            return "\n".join(["WatchGuard  Any-Trusted  Firebox", *self.rules])
+            rows = [f"{n}   Any-Trusted   Firebox" for n in self.policies]
+            return "\n".join(["Name   From   To", *rows, *self.rules])
+        if what.startswith("rule "):
+            name = shlex.split(what)[1]
+            if name not in self.policies | self.rules:
+                return "% Invalid rule name"
+            return f"Name : {name}\nAction : Allowed"
         assert what == "log-setting syslog-server"
         return (
-            "\n".join(f"{n} enable {ip}" for n, ip in self.logs.items() if ip)
+            "\n".join(
+                f"{'' if self.plain else n} enable {ip}"
+                for n, ip in self.logs.items()
+                if ip
+            )
             or "disabled"
         )
 
@@ -246,7 +278,7 @@ def test_the_review_writes_nothing_and_the_setup_does_what_it_said(monkeypatch):
     box = Firebox()
     found = go(monkeypatch, box)
     assert (found["status"], found["model"], found["hostname"]) == ("online", "T45", "edge-box"), found  # fmt: skip
-    assert states(found) == dict.fromkeys(("account", "user", "policy", "syslog"), "change")  # fmt: skip
+    assert states(found) == dict.fromkeys(("account", "user", "policy", "syslog", "traffic"), "change")  # fmt: skip
     assert "one SNMP sign-in" in detail(found, "user")
     assert not box.writes()
     done = go(monkeypatch, box, "apply", approve=setup.digest(found["setup"]))
@@ -257,6 +289,8 @@ def test_the_review_writes_nothing_and_the_setup_does_what_it_said(monkeypatch):
     assert box.snmp == ["stratum", *NEW["snmp"]]
     assert box.rules == {"Stratum-SNMP": {"type": "SNMP", "from": "host-ip 192.0.2.5", "to": "alias Firebox", "action": "allowed"}}  # fmt: skip
     assert box.logs == {1: "192.0.2.5", 2: None, 3: None}
+    assert box.policies["Web out"] == {"log-message": True, "log-message-reports": True}
+    assert box.policies["Outgoing"] == {"log-message": True}
     for secret in (ADMIN[1], NEW["account"], *NEW["snmp"]):
         assert secret not in json.dumps([found, done])
     # A second look, and a second setup over the first one.
@@ -272,20 +306,84 @@ def test_the_review_writes_nothing_and_the_setup_does_what_it_said(monkeypatch):
 def test_a_syslog_server_in_use_is_only_replaced_when_chosen(monkeypatch):
     box = Firebox()
     box.logs[1] = "192.0.2.77"
+    found = go(monkeypatch, box)  # the next number is free
+    assert states(found)["syslog"] == "change" and "server 2" in detail(found, "syslog")  # fmt: skip
+    go(monkeypatch, box, "apply", approve=setup.digest(found["setup"]))
+    assert box.logs == {1: "192.0.2.77", 2: "192.0.2.5", 3: None}
+    box.logs[2], box.plain = (
+        None,
+        True,
+    )  # the list does not say which numbers are in use
     found = go(monkeypatch, box)
     assert states(found)["syslog"] == "choose" and "192.0.2.77" in detail(found, "syslog")  # fmt: skip
-    chosen = go(monkeypatch, box, slot=2)
-    assert states(chosen)["syslog"] == "change" and "server 2" in detail(chosen, "syslog")  # fmt: skip
-    go(monkeypatch, box, "apply", approve=setup.digest(chosen["setup"]), slot=2)
-    assert box.logs == {1: "192.0.2.77", 2: "192.0.2.5", 3: None}
-    box.logs[2] = None
-    assert states(go(monkeypatch, box, slot=0))["syslog"] == "skip"
+    chosen = go(monkeypatch, box, slot=3)
+    assert states(chosen)["syslog"] == "change" and "server 3" in detail(chosen, "syslog")  # fmt: skip
+    none = go(monkeypatch, box, slot=0)
+    assert states(none)["syslog"] == "skip" and "traffic" not in states(none)
+    box.logs, box.plain = {1: "192.0.2.7", 2: "192.0.2.8", 3: "192.0.2.9"}, False
+    assert states(go(monkeypatch, box))["syslog"] == "choose"
 
 
-def test_a_relay_on_another_port_gets_no_logs_and_the_review_says_why(monkeypatch):
-    found = go(monkeypatch, Firebox(), syslog={"address": "192.0.2.5", "port": 5514})
-    assert states(found)["syslog"] == "skip" and "5514" in detail(found, "syslog")
+def test_a_relay_on_another_port(monkeypatch):
+    """The reference has no port, so the Firebox is asked for one."""
+    box, aim = Firebox(), {"address": "192.0.2.5", "port": 5514}
+    found = go(monkeypatch, box, syslog=aim)
+    assert states(found)["syslog"] == "change" and "5514" in detail(found, "syslog")
+    done = go(monkeypatch, box, "apply", approve=setup.digest(found["setup"]), syslog=aim)  # fmt: skip
+    assert states(done)["syslog"] == "fail" and "port 514" in detail(done, "syslog")
     assert states(go(monkeypatch, Firebox(), syslog=None))["syslog"] == "skip"
+
+
+HEAD = "log-setting syslog-server 1"
+
+
+@pytest.mark.parametrize(
+    "help_",
+    [
+        {
+            HEAD: "  default   Back to the defaults\r\n  host      Address of the server",
+            f"{HEAD} host": "  A.B.C.D   IPv4 address",
+            f"{HEAD} host 192.0.2.5": "  <1-65535>   Port\r\n  <cr>",
+            "form": f"{HEAD} host 192.0.2.5",
+        },
+        {
+            HEAD: "  enable    Enable\r\n  disable   Disable",
+            f"{HEAD} enable": "  <ip>   Address of the syslog server",
+            f"{HEAD} enable 192.0.2.5": "  port   Port of the syslog server",
+            f"{HEAD} enable 192.0.2.5 port": "  <1-65535>   Port number",
+            f"{HEAD} enable 192.0.2.5 port 514": "  <cr>   Execute",
+            "form": f"{HEAD} enable 192.0.2.5 port 514",
+        },
+    ],
+)
+def test_the_firebox_itself_says_how_it_wants_the_command(monkeypatch, help_):
+    box = Firebox()
+    approve, box.help = approved(monkeypatch, box), help_
+    found = go(monkeypatch, box, "apply", approve=approve)
+    assert set(states(found).values()) == {"done"}, found
+    assert box.logs[1] == "192.0.2.5"
+    assert not [x for x in box.seen if "default" in x or "disable" in x]
+
+
+def test_what_the_firebox_offers_instead_is_said(monkeypatch):
+    box = Firebox()
+    approve = approved(monkeypatch, box)
+    box.help = {HEAD: "  cloud   WatchGuard Cloud\r\n  dimension", "form": "-"}
+    found = go(monkeypatch, box, "apply", approve=approve)
+    assert states(found)["syslog"] == "fail" and states(found)["snmp"] == "done"
+    assert "it offers: cloud, dimension" in detail(found, "syslog")
+
+
+def test_policies_that_do_not_log(monkeypatch):
+    box = Firebox()
+    box.policies["Odd one"] = {}
+    done = go(monkeypatch, box, "apply", approve=approved(monkeypatch, box))
+    assert states(done)["traffic"] == "fail" and "Odd one" in detail(done, "traffic")
+    assert box.policies["Outgoing"]["log-message"] and states(done)["snmp"] == "done"
+    assert list(box.rules) == ["Stratum-SNMP"]  # none was made by a wrong name
+    box = Firebox()
+    done = go(monkeypatch, box, "apply", approve=approved(monkeypatch, box), traffic=False)  # fmt: skip
+    assert states(done)["traffic"] == "skip" and not box.policies["Outgoing"]["log-message"]  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -321,7 +419,7 @@ def test_a_refused_syslog_server_does_not_stop_the_setup(monkeypatch):
     box.error = " " * at + "^\r\n% Invalid input detected at '^' marker."
     found = go(monkeypatch, box, "apply", approve=approve)
     assert found["status"] == "online", found
-    assert states(found) == {"account": "done", "user": "done", "policy": "done", "syslog": "fail", "snmp": "done"}  # fmt: skip
+    assert states(found) == {"account": "done", "user": "done", "policy": "done", "syslog": "fail", "traffic": "skip", "snmp": "done"}  # fmt: skip
     said = detail(found, "syslog")
     assert 'Invalid input at "enable"' in said and "192.0.2.5, port 514" in said
     assert box.users["stratum"][1] == "Device-Administrator" and box.rules
