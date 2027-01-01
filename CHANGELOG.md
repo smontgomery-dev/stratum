@@ -2,6 +2,12 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.3 · 2027-01-01 · `aaa87a6d4fed`
+
+### Features and improvements
+
+- Maintenance update · Service
+
 ## 2027.01.01.2 · 2027-01-01 · `77a45f0f3879`
 
 ### Features and improvements
