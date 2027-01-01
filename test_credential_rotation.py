@@ -895,5 +895,5 @@ def test_connector_site_gets_the_job_and_only_codes_come_back(client, monkeypatc
 def test_kinds_are_known():
     assert set(drivers.LOGIN_CODES) <= set(rotation.MESSAGES) | set(
         rotation.SNMP_MESSAGES
-    )
+    ) | set(rotation.SERVICE_MESSAGES)
     assert "rotation" in approvals.KINDS

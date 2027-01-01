@@ -125,6 +125,9 @@ const enroll = (() => {
   const untested=()=>controller();
   // A FortiGate set up by hand needs its API key too, unless the administrator leaves it out.
   const forti=()=>platform()==='fortigate' && !demo;
+  // Stratum makes an account of its own here (drivers.ACCOUNT_PLATFORMS).
+  const OWN=['iosxe','c9800','ios','nxos','eos','aoscx','cbs','os10','junos'];
+  const own=()=>!demo && OWN.includes(driver());
   const community=()=>snmp() && $('snmp-version').value==='2c';
   const noun=()=>host()?'host':ups()?'UPS':firewall()?'firewall':controller()?'controller':unifi()?'console':meraki()?'Meraki organization':'switch';
   // A Meraki organization: Dashboard API host, organization and API key, read by the hub.
@@ -337,7 +340,7 @@ const enroll = (() => {
       </button>`).join('');
     fields.name.placeholder=item.example;
     snmpFields();
-    $('enroll-user-label').textContent=item.user?item.user:snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Organization ID or name':'Read-only username';
+    $('enroll-user-label').textContent=item.user?item.user:snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Organization ID or name':own()?'Username':'Read-only username';
     $('enroll-address-label').textContent=meraki()?'Dashboard API host':'Management IPv4';
     fields.address.setAttribute('list',meraki()?'meraki-hosts':'');
     fields.address.maxLength=meraki()?40:15;
@@ -354,6 +357,7 @@ const enroll = (() => {
     $('enroll-profile').innerHTML=icon(meraki()?'topology':host()?'topology':ups()?'power':firewall()?'shield':controller()||unifi()?'wifi':'switch')+`<strong>${e(fullName())}</strong><span>${e(endpoint())}</span>`;
     $('protocol').textContent=demo?'Simulation only. No credentials or device connection are needed.':item.requirement;
     if (item.guide && !demo) $('protocol').insertAdjacentHTML('beforeend',` <a href="https://github.com/smontgomery-dev/stratum/blob/main/docs/${item.guide}" target="_blank" rel="noopener">Open the guide</a>`);
+    $('enroll-own').hidden=!own();
     message('enroll-error');
   }
   function snmpFields() {
@@ -373,7 +377,8 @@ const enroll = (() => {
     const rows=[[host()?profile().title:ups()?'UPS':firewall()?'Firewall':controller()?'Controller':unifi()?'Console':meraki()?'Meraki organization':'Switch',fields.name.value],[meraki()?'Dashboard API host':'Management IP',fields.address.value],
       ['Platform',fullName()],['Connection',endpoint()],['Organization',activeOrganization().name],
       ['Site',currentSite()+(knownSite()?'':' (new)')]];
-    if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Meraki organization':'Read-only account',fields.username.value]);
+    if (!demo) rows.push(community()?['SNMP','v2c community (sent in plain text)']:[snmp()?'SNMPv3 user':unifi()?'UniFi site':meraki()?'Meraki organization':own()?'Sign-in':'Read-only account',fields.username.value]);
+    if (own()) rows.push(['Own account',$('own-account').checked?'Yes. Made after the first poll':'No']);
     if (forti()) rows.push(['REST API key',$('forti-none').checked?'Not given. No firewall rules, FortiSwitches, FortiAPs or blocking.':'Given']);
     if (unifi() && !demo) rows.push(['Console certificate',$('unifi-pin').value||'Not confirmed. Run Test connection.']);
     else if (!demo && $('unifi-pin').value) rows.push([sshKey()?'SSH key':'Device certificate',$('unifi-pin').value]);
@@ -561,6 +566,7 @@ const enroll = (() => {
       return show(2);
     }
     const data=account(form('enroll')),another=$('enroll-another').checked,wireless=controller(),power=ups(),virtual=host();
+    if (own()) data.own_account=$('own-account').checked;
     lock(true);
     try { await logs?.store() }
     catch(error) { lock(false); return message('enroll-error',error.message) }

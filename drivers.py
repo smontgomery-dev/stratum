@@ -15780,7 +15780,9 @@ class _PortIos(_PortCli):
                     raise ConnectionError()
                 text += block
         text = text.replace("\r", "")
-        if PORT_DENIED.search(text) and not text.lstrip().startswith("show "):
+        # The line comes back first, and one that sets a privilege is no refusal.
+        reply = text.replace(line, "", 1) if line else text
+        if PORT_DENIED.search(reply) and not text.lstrip().startswith("show "):
             raise PortProblem("refused")
         return text
 
@@ -23133,7 +23135,7 @@ async def _port_bounce(platform, address, account, name, job, transport=None):
 async def port_run(platform, address, account, job, transport=None, alive=None):
     """port_job, then the save to startup the administrator asked for. The save is
     only sent after the change was read back from the switch."""
-    if job.get("kind") in ("login", "snmp"):
+    if job.get("kind") in ("login", "snmp", "account"):
         return await login_job(platform, address, account, job, transport)
     limit = BOUNCE_TIMEOUT if job.get("kind") == "bounce" else PORT_TIMEOUT
     if job.get("undo"):
@@ -23183,6 +23185,20 @@ async def port_run(platform, address, account, job, transport=None, alive=None):
 #   (AOS-CX REST v10.13 reference).
 # - Cisco Business is left out: it asks for the current password in a dialog
 #   (CBS350 CLI guide, "username").
+#
+# An account of Stratum's own ("account", service_accounts.py) never changes a password.
+# It adds a new administrator account with a random password, signs in with it, saves the
+# configuration, and only then removes the account Stratum made before. Whatever goes
+# wrong, the login in use until now still works. So it also fits switches that cannot
+# change a password safely:
+#
+# - Cisco Business: "username NAME password PASSWORD privilege 15" (CBS350 CLI guide).
+# - OS10: "username NAME password PASSWORD role sysadmin priv-lvl 15" (OS10 user guide,
+#   User and role-based access control).
+# - Junos: system login user NAME class super-user authentication encrypted-password, a
+#   SHA-512 crypt hash ("$6$", Junos user access guide). The password is not sent.
+# - Classic IOS asks before "no username" ("This operation will remove all username
+#   related configurations with same name. Do you want to continue? [confirm]").
 LOGIN_CODES = (
     "applied",
     "reverted",
@@ -23200,6 +23216,20 @@ LOGIN_CODES = (
     "snmp_missing",
     "partial",
     "old_password",
+    "unsaved",
+    "ssh_key",
+)
+# Where Stratum can make an account of its own.
+ACCOUNT_PLATFORMS = (
+    "iosxe",
+    "c9800",
+    "ios",
+    "nxos",
+    "eos",
+    "aoscx",
+    "cbs",
+    "os10",
+    "junos",
 )
 LOGIN_PLATFORMS = ("iosxe", "ios", "nxos", "eos", "aoscx")
 LOGIN_SPARE = ("iosxe", "nxos", "aoscx")
@@ -23215,6 +23245,7 @@ LOGIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,31}")
 LOGIN_PASSWORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+=@:/!-]{7,127}")
 # With the save after it, inside site_jobs.LIMITS["port"].
 LOGIN_TIMEOUT = 70
+ACCOUNT_TIMEOUT = 120
 # The password in use now may be typed again on a CLI to put it back.
 LOGIN_OLD = re.compile(r"[!-~]{1,128}")
 LOGIN_UNTYPED = re.compile(r'["?;\\|$]')
@@ -23375,6 +23406,15 @@ class _LoginArista:
     async def confirm(self, session):
         await self.cli._call(f"configure session {session} commit")
 
+    async def add(self, name, password):
+        await self.cli._call(
+            "configure",
+            f"username {name} privilege 15 role network-admin secret {password}",
+        )
+
+    async def remove(self, name):
+        await self.cli._call("configure", f"no username {name}")
+
     async def snmp_group(self, name):
         result = await self.cli._call("show running-config section snmp-server")
         found = re.search(
@@ -23419,6 +23459,30 @@ class _LoginIos:
 
     async def set(self, name, password, entry):
         await self.cli.send([f"username {name} {entry['style']} {password}"])
+
+    async def add(self, name, password):
+        await self._show("show privilege")
+        await self.cli.send([f"username {name} privilege 15 secret {password}"])
+
+    async def remove(self, name):
+        await self._show("show privilege")
+        proc, text = self.cli.proc, ""
+        await self.cli._line("configure terminal")
+        try:
+            proc.stdin.write(f"no username {name}\n")
+            async with asyncio.timeout(15):
+                while not self.cli.PROMPT.search(text.replace("\r", "")):
+                    block = await proc.stdout.read(4096)
+                    if not block or len(text) > 131072:
+                        raise ConnectionError()
+                    text += block
+                    if text.rstrip().endswith("[confirm]"):
+                        text = ""
+                        proc.stdin.write("\n")
+            if PORT_REFUSED.search(text):
+                raise PortProblem("rejected")
+        finally:
+            await self.cli._line("end")
 
     async def snmp_group(self, name):
         text = await self._show(f"show snmp user {name}")
@@ -23485,12 +23549,98 @@ class _LoginAruba:
             _http_port_problem(r)
 
 
+def sha512_crypt(password, salt):
+    """The "$6$" hash of a password (Drepper's SHA-crypt, 5000 rounds)."""
+    import hashlib
+
+    key, salt = password.encode(), salt.encode()[:16]
+    sha = lambda data: hashlib.sha512(data).digest()
+    fill = lambda block, size: (block * (size // 64 + 1))[:size]
+    text, size = key + salt + fill(sha(key + salt + key), len(key)), len(key)
+    other = sha(key + salt + key)
+    while size:
+        text += other if size & 1 else key
+        size >>= 1
+    now = sha(text)
+    p = fill(sha(key * len(key)), len(key))
+    s = fill(sha(salt * (16 + now[0])), len(salt))
+    for n in range(5000):
+        text = (p if n & 1 else now) + (s if n % 3 else b"") + (p if n % 7 else b"")
+        now = sha(text + (now if n & 1 else p))
+    letters = "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    out, a, b, c = "", 0, 21, 42
+    for _ in range(21):
+        value = now[a] << 16 | now[b] << 8 | now[c]
+        out += "".join(letters[value >> 6 * i & 63] for i in range(4))
+        a, b, c = b + 1, c + 1, a + 1
+    out += letters[now[63] & 63] + letters[now[63] >> 6]
+    return f"$6${salt.decode()}${out}"
+
+
+class _LoginLines:
+    """Accounts on a switch whose configuration is typed: Cisco Business, OS10, Junos."""
+
+    SHOW: ClassVar[dict[str, str]] = {
+        "cbs": "show running-config",
+        "os10": "show running-configuration",
+        "junos": "show configuration system login | display set | no-more",
+    }
+
+    def __init__(self, platform, shell):
+        self.platform, self.shell = platform, shell
+
+    async def entry(self, name):
+        text = (await self.shell.show(self.SHOW[self.platform])).replace("\r", "")
+        word = re.escape(name)
+        if self.platform == "junos":
+            kind = re.search(rf"(?m)^set system login user {word} class (\S+)", text)
+            # Another class may be one of their own: the change itself shows its rights.
+            weak = ("read-only", "operator", "unauthorized")
+            return {"admin": kind[1] not in weak} if kind else None
+        found = re.search(rf"(?m)^\s*username {word} (.+)$", text)
+        if not found:
+            return None
+        if self.platform == "os10":
+            return {"admin": bool(re.search(r"\brole sysadmin\b", found[1]))}
+        return {"admin": bool(re.search(r"\bprivilege 15\b", found[1]))}
+
+    async def add(self, name, password):
+        if self.platform == "junos":
+            import secrets
+
+            hashed = sha512_crypt(password, secrets.token_hex(8))
+            user = f"set system login user {name}"
+            lines = [
+                f"{user} class super-user",
+                f'{user} authentication encrypted-password "{hashed}"',
+            ]
+        elif self.platform == "os10":
+            lines = [
+                f"username {name} password {password} role sysadmin priv-lvl 15",
+            ]
+        else:
+            lines = [f"username {name} password {password} privilege 15"]
+        await self.shell.send(lines)
+
+    async def remove(self, name):
+        junos = self.platform == "junos"
+        await self.shell.send(
+            [f"delete system login user {name}" if junos else f"no username {name}"]
+        )
+
+
 @contextlib.asynccontextmanager
-async def _login_door(platform, address, account, transport=None):
+async def _login_door(platform, address, account, transport=None, host_key=None):
     """The switch, signed in with one login."""
-    if platform == "iosxe":
+    if platform in ("iosxe", "c9800"):
         async with HttpsMonitor(transport).client(address, *account) as client:
             yield _LoginXe(client)
+        return
+    if platform in _LoginLines.SHOW:
+        async with _switch_adapter(
+            platform, address, account, {"host_key": host_key}, transport
+        ) as whole:
+            yield _LoginLines(platform, whole.shell)
         return
     async with _port_adapter(platform, address, account, "", None, transport) as port:
         if platform == "ios":
@@ -23511,16 +23661,17 @@ def _login_refused(exc):
     return _port_failure(exc) == "refused"
 
 
-async def _login_works(door, account, name):
+async def _login_works(door, account, name, member=True):
     """Whether a login signs in and administers the switch. Raises when the switch does
-    not answer. A refusal is asked once more: some switches take a moment."""
+    not answer. A refusal is asked once more: some switches take a moment. member=False:
+    an account the switch does not list (root, or one on a RADIUS server) counts too."""
     refused = 0
     for wait in (0, *LOGIN_RETRY):
         await asyncio.sleep(wait)
         try:
             async with door(account) as at:
                 entry = await at.entry(name)
-                return bool(entry and entry["admin"])
+                return bool(entry["admin"] if entry else not member)
         except Exception as exc:
             if _login_refused(exc):
                 refused += 1
@@ -23632,6 +23783,102 @@ async def _login_check(platform, door, account, job):
     return {"code": "locked", "leftover": False}
 
 
+async def _account_gone(door, login, name):
+    """Remove an account that is not needed. True when it may still be there."""
+    try:
+        async with door(login) as at:
+            return await _login_tidy(at, {"name": name})
+    except Exception:  # noqa: BLE001 - reported as left behind
+        return True
+
+
+async def _account_keep(door, account, made, drop, save):
+    """The new account signs in. Keep it through a restart, then remove the one before."""
+    name = _login_name(made[0])
+    saved = await save(made)
+    # After a restart only the old login would be there. Give up the new one, but never
+    # without having seen that the old one still works.
+    if saved not in ("saved", "not_needed") and await _login_works(
+        door, account, _login_name(account[0]), member=False
+    ):
+        left = await _account_gone(door, account, name)
+        return {"code": "unsaved", "leftover": left, "saved": saved}
+    left = bool(drop) and await _account_gone(door, made, drop)
+    if drop and not left:
+        # If this one fails, a restart brings back an account nobody uses any more.
+        saved = await save(made)
+    return {"code": "applied", "leftover": left, "saved": saved}
+
+
+async def _account_change(door, account, job, sent, save):
+    """An administrator account of Stratum's own, and the one before it removed.
+    job["check"] finds out how an earlier try ended."""
+    old = _login_name(account[0])
+    name, drop = job["name"], job.get("drop")
+    made = [name + account[0][len(old) :], job["password"]]
+    result = lambda code, left=False: {"code": code, "leftover": left}
+    if job.get("check"):
+        if await _login_works(door, made, name):
+            return await _account_keep(door, account, made, drop, save)
+        if await _login_works(door, account, old, member=False):
+            return result("reverted", await _account_gone(door, account, name))
+        return result("locked")
+    async with door(account) as at:
+        entry = await at.entry(old)
+        if entry and not entry["admin"]:
+            return result("refused")
+        if await at.entry(name):
+            return result("rejected")
+        sent.append(1)
+        try:
+            await at.add(name, job["password"])
+        except PortProblem as exc:
+            return result(exc.code, await _login_tidy(at, {"name": name}))
+    if not await _login_works(door, made, name):
+        return result("unproven", await _account_gone(door, account, name))
+    return await _account_keep(door, account, made, drop, save)
+
+
+async def _account_job(platform, address, account, job, transport):
+    """{"kind": "account", "name", "password", "drop", "check", "host_key"}"""
+    failed = lambda code: {"code": code, "leftover": False}
+    try:
+        names = [job["name"], *([job["drop"]] if job.get("drop") else [])]
+        if (
+            platform not in ACCOUNT_PLATFORMS
+            or not all(LOGIN_NAME.fullmatch(n) for n in names)
+            # Only an account Stratum made is ever removed.
+            or not all(n.startswith("stratum-") for n in names)
+            or not LOGIN_NAME.fullmatch(_login_name(account[0]))
+            or not LOGIN_PASSWORD.fullmatch(job["password"])
+        ):
+            return failed("unsupported")
+    except (KeyError, TypeError, AttributeError):
+        return failed("unsupported")
+    if not permitted(address):
+        return failed("outside")
+    door = lambda login: _login_door(
+        platform, address, login, transport, job.get("host_key")
+    )
+
+    async def save(login):
+        if platform != "os10":
+            return await save_startup(platform, address, login, transport)
+        try:
+            async with door(login) as at:
+                await at.shell.save()
+        except Exception:  # noqa: BLE001 - outcome codes only, no device replies
+            return "unconfirmed"
+        return "saved"
+
+    sent: list = []
+    try:
+        async with asyncio.timeout(ACCOUNT_TIMEOUT):
+            return await _account_change(door, account, job, sent, save)
+    except Exception as exc:  # noqa: BLE001 - outcome codes only, no device replies
+        return failed("unconfirmed" if sent or job.get("check") else _port_failure(exc))
+
+
 async def _snmp_answers(address, job, secrets, waits=(0,)):
     """Whether the switch answers an encrypted SNMPv3 query with these secrets."""
     credentials = _st.Credentials.load(
@@ -23689,7 +23936,10 @@ async def login_job(platform, address, account, job, transport=None):
     job: {"kind": "login", "password", "spare": {"name", "password"}, "check"} or
     {"kind": "snmp", "username", "auth", "old", "new", "check"}. Returns {"code": one of
     LOGIN_CODES, "leftover": the temporary account is still there, "saved"} and never
-    raises. "unconfirmed" means nobody knows which password works."""
+    raises. "unconfirmed" means nobody knows which password works. An account of
+    Stratum's own ("account"): _account_job."""
+    if job.get("kind") == "account":
+        return await _account_job(platform, address, account, job, transport)
     failed = lambda code: {"code": code, "leftover": False}
     snmp = job.get("kind") == "snmp"
     try:

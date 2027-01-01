@@ -159,6 +159,7 @@
 !compliance.js
 !approvals.js
 !rotation.js
+!service_accounts.js
 !audit_log.js
 !workflows.css
 !vendor/

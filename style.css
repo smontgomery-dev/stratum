@@ -1514,6 +1514,7 @@ input[readonly] {color:var(--muted)}
 #enroll-result {font-size:12px;line-height:1.6;margin:15px 0 18px}
 #enroll .enroll-more[hidden] {display:none}
 #enroll .enroll-more {gap:10px;font-size:13px;cursor:pointer}
+#enroll-own p {margin:4px 0 0 26px;color:var(--muted);font-size:12px}
 #enroll .enroll-more input {height:16px;width:16px;margin:0;accent-color:var(--orange)}
 #enroll .actions {margin:22px -26px 0;border-top:1px solid var(--line);padding:18px 26px 0}
 #enroll .actions button {font-size:13px}
@@ -4357,7 +4358,19 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
  .vpnc .auth-seek select {flex:1}
 }
 
-/* Configuration › Switch passwords (rotation.js) */
+/* Configuration › Device logins (rotation.js, service_accounts.js) */
+.own-every {display:flex;align-items:center;gap:8px;font-size:13px;color:var(--secondary)}
+.own-every select {width:auto;margin:0}
+.own-say {margin:0;padding:4px 18px 12px;color:var(--secondary)}
+.own-rows small {display:block;color:var(--muted);font-size:12px;white-space:normal}
+.own-rows small.own-bad {color:var(--red);max-width:520px}
+.own-rows td:last-child {text-align:right;white-space:nowrap}
+.own-rest {padding:12px 18px;border-top:1px solid var(--line)}
+.own-rest summary {cursor:pointer}
+.own-rest ul {list-style:none;margin:8px 0 0;padding:0;font-size:13px}
+.own-rest li {padding:6px 0;color:var(--secondary)}
+.own-rest li b {color:var(--text);margin-right:8px}
+@media(max-width:700px) {.ops .own-rows table {min-width:0}.own-rows table :is(th,td):nth-child(3) {display:none}.own-rows td:last-child {white-space:normal}.ops .own-rows :is(th,td) {padding-left:8px;padding-right:8px}}
 .rotation,.rotation [data-part=runs] {display:grid;gap:16px;min-width:0}
 .rotation [data-part=runs]:empty,.rotation section[hidden] {display:none}
 .rotation section.panel {margin:0;min-width:0}

@@ -154,6 +154,7 @@ import routing
 import security
 import security_alerts
 import segmentation
+import service_accounts
 import setup_guide
 import signin
 import site_documentation
@@ -644,6 +645,13 @@ def recommendations_script():
 @app.get("/enroll.js", include_in_schema=False)
 def enrollment_script():
     return FileResponse(ASSETS / "enroll.js", media_type="application/javascript")
+
+
+@app.get("/service_accounts.js", include_in_schema=False)
+def service_accounts_script():
+    return FileResponse(
+        ASSETS / "service_accounts.js", media_type="application/javascript"
+    )
 
 
 @app.get("/network.js", include_in_schema=False)
@@ -1339,6 +1347,8 @@ class Device(Credentials):
     password: SecretStr = Field(min_length=1, max_length=2100)
     site: str = Field(min_length=1, max_length=80)
     platform: Literal[platforms.ENROLLABLE] = "nxos"  # type: ignore[valid-type]
+    # Let Stratum make an account of its own with this login (service_accounts.py).
+    own_account: bool = False
 
     @model_validator(mode="after")
     def managed_address(self):
@@ -3428,6 +3438,8 @@ def enroll(data: Device, user: ScopedUser):
                 k=secret,
             )
             audit(c, user, "enroll", uid, site)
+            if data.own_account and service_accounts.possible(data.platform):
+                service_accounts.want(c, user, uid)
             if (
                 platforms.get(data.platform).role == "firewall"
                 and not run(
@@ -5243,7 +5255,7 @@ def edit_device(uid: str, data: DeviceEdit, user: ScopedUser):
                 raise HTTPException(
                     409,
                     "The password of this switch is being changed. See Configuration › "
-                    "Switch passwords.",
+                    "Device logins.",
                 )
             try:
                 old_user, old_password = json.loads(vault().decrypt(secret.encode()))
@@ -5679,6 +5691,21 @@ def credentials_step(rid: str, data: credential_rotation.Step, user: ScopedUser)
 @app.post("/credentials/{rid}/show")
 def credentials_show(rid: str, data: credential_rotation.Reveal, user: ScopedUser):
     return credential_rotation.reveal(user, rid, data)
+
+
+@app.get("/service-accounts")
+def service_accounts_page(user: ScopedUser):
+    return service_accounts.listing(user)
+
+
+@app.post("/service-accounts")
+def service_accounts_ask(data: service_accounts.Ask, user: ScopedUser):
+    return service_accounts.ask(user, data)
+
+
+@app.post("/service-accounts/interval")
+def service_accounts_interval(data: service_accounts.Rule, user: ScopedUser):
+    return service_accounts.rule(user, data)
 
 
 # ---------------------------------------------------------------- what a change disconnects (impact.py)
