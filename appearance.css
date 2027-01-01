@@ -639,7 +639,6 @@ button.talker-where small {max-width:100%}
 /* An outline lies inside its icon, so rules for the icons of a button must not reach it. */
 .object-icon>.line {display:none!important}
 [data-theme="stratum"] .object-icon>.line {display:block!important;position:static!important;width:100%!important;height:100%!important;margin:0!important;color:inherit!important}
-[data-theme="havron"] :is(.brand,.release-heading,.tnode) img[src$="stratum.svg"] {content:url("./stratum.png")}
 :root[data-theme="stratum"] {
   --tint:color-mix(in srgb,var(--green) 11%,transparent);
   --accent-line:color-mix(in srgb,var(--green) 32%,var(--line));

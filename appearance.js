@@ -33,18 +33,9 @@
   // Every other saved theme stays. The old default is "havron".
   const standard = 'stratum';
   let choice = standard;
-  // Havron keeps the former logo, also in the browser tab. In the page appearance.css swaps it.
-  function badge() {
-    const mark = document.querySelector('link[rel=icon][href*="stratum."]');
-    if (!mark) return;
-    const old = root.dataset.theme === 'havron';
-    mark.type = old ? 'image/png' : 'image/svg+xml';
-    mark.href = old ? './stratum.png' : './stratum.svg';
-  }
   function apply(value) {
     choice = value === 'system' || Object.hasOwn(themes,value) ? value : standard;
     root.dataset.theme = choice === 'system' ? (media.matches ? standard : 'daylight') : choice;
-    badge();
     document.querySelectorAll('[data-theme-choice]').forEach(button => {
       button.setAttribute('aria-pressed',String(button.dataset.themeChoice === choice));
     });
@@ -56,7 +47,6 @@
   });
 
   document.addEventListener('DOMContentLoaded', () => {
-    badge();
     const dialog = document.getElementById('appearance');
     if (!dialog) return; // The phone app has no picker of its own.
     const list = document.getElementById('theme-list');

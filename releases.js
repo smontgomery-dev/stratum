@@ -1,5 +1,14 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.2",
+    "date": "2027-01-01",
+    "id": "bd1a5bd47d54",
+    "features": [],
+    "fixes": [
+      "The earlier Stratum logo is back everywhere: the console, the sign-in screen, the browser icon and the phone app. The new default look stays."
+    ]
+  },
+  {
     "version": "2027.01.01.1",
     "date": "2027-01-01",
     "id": "493862d202f5",
