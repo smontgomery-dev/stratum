@@ -249,11 +249,11 @@ const securityOverview = (() => {
     },
     segmentation(r) {
       const d = r.segments.data, n = d.alerts.length;
-      if (!d.checked) return {state:'blind', head:d.networks ? 'Nothing to compare yet' : 'No networks known', text:'Say which networks are for guests, cameras, phones and servers.'};
+      if (!d.checked) return {state:'blind', head:d.networks ? 'Nothing to compare yet' : 'No networks known', text:'Say what each network is for.'};
       const left = d.unknown ? ` ${plural(d.unknown, 'pair')} of networks could not be checked.` : '';
       if (n) return {state:'look', head:`${plural(n, 'connection')} between networks should not be open`, text:`${plural(d.checked, 'pair')} of networks compared.${left}`};
       if (d.unknown === d.checked) return {state:'blind', head:'Rules not read', text:'See what is missing to check these networks.'};
-      return {state:'clear', partial:!!d.unknown, head:'Guests, cameras and phones are kept from servers', text:`${plural(d.checked, 'pair')} of networks compared.${left}`};
+      return {state:'clear', partial:!!d.unknown, head:'Networks are kept apart', text:`${plural(d.checked, 'pair')} of networks compared.${left}`};
     },
     dnslookups(r) {
       const d = r.dns.data;

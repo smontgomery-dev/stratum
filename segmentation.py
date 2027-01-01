@@ -53,29 +53,73 @@ KEEPS = 40
 LIVE = 60  # Seconds the summary for the menu is kept.
 
 ROLES = {
+    "office": "Office",
+    "remote": "Remote access (VPN)",
     "guest": "Guests",
+    "server": "Servers",
+    "application": "Applications",
+    "database": "Databases",
+    "storage": "Storage and backup",
+    "management": "Network management",
     "camera": "Cameras",
     "phone": "Phones",
     "iot": "Other devices",
-    "server": "Servers",
-    "management": "Network management",
-    "office": "Office",
+    "industrial": "Industrial systems",
+    "payment": "Payment terminals",
+    "dmz": "DMZ",
+    "untrusted": "Untrusted",
+    "quarantine": "Quarantine",
+    "lab": "Test and lab",
+    "transit": "Transit",
     "other": "Something else",
 }
-LIMITED = (
-    "guest",
-    "camera",
-    "phone",
-    "iot",
-)  # Networks that should not reach the others.
+# The same, as the list on the page shows them.
+GROUPS = (
+    ("People", ("office", "remote", "guest")),
+    ("Servers", ("server", "application", "database", "storage", "management")),
+    ("Devices", ("camera", "phone", "iot", "industrial", "payment")),
+    ("Kept apart", ("dmz", "untrusted", "quarantine", "lab")),
+    ("Other", ("transit", "other")),
+)
+CORE = ("server", "application", "database", "storage", "management")
+PEOPLE = ("office", "remote")
+SPECIAL = ("industrial", "payment")  # Devices that are protected from the others too.
+# What each kind of network should not reach. One that is not here is not checked: office
+# and VPN users need servers, and a transit network only carries the traffic of others.
+LIMITS = {
+    "quarantine": tuple(r for r in ROLES if r not in ("quarantine", "transit")),
+    "untrusted": (*CORE, *PEOPLE, *SPECIAL, "camera", "phone", "iot", "lab"),
+    "guest": (*CORE, *PEOPLE, *SPECIAL, "lab"),
+    "dmz": (*CORE, *PEOPLE, *SPECIAL, "camera", "phone", "iot", "lab"),
+    "camera": (*CORE, *SPECIAL),
+    "phone": (*CORE, *SPECIAL),
+    "iot": (*CORE, *SPECIAL),
+    "industrial": (*CORE, *PEOPLE, "payment"),
+    "payment": (*CORE, *PEOPLE, "industrial", "lab"),
+    "lab": (*CORE, *SPECIAL),
+    "office": ("payment",),
+    "remote": ("payment",),
+}
+STRANGERS = ("quarantine", "untrusted", "guest")  # Nothing inside is meant for these.
 # The first pattern that fits the name of a network, in this order.
 WORDS = (
+    ("quarantine", r"quarantined?|remediation"),
     ("guest", r"guests?|gasten?|gaeste|visitors?|byod|hotspot|public wi ?fi"),
+    ("untrusted", r"untrust(?:ed)?"),
+    ("dmz", r"dmz\d*|perimeter|extranet"),
+    ("payment", r"pos|pci(?: dss)?|payments?|card ?holders?|cash registers?"),
     ("camera", r"cameras?|cams?|cctv|nvr|surveillance|ipcams?"),
     ("phone", r"voice|voip|phones?|telephony|telefon(?:ie|y)?|sip|pbx"),
+    ("industrial", r"ot|scada|plcs?|ics|industrial|bms"),
+    ("lab", r"labs?|test(?:ing)?|dev|development|staging|sandbox|qa|uat"),
+    ("transit", r"transit|p2p|point to point|uplinks?|interconnect|wan\d*|peering"),
     ("management", r"mgmt|management|oob|out of band|network devices"),
-    ("server", r"servers?|srv|data ?cent(?:er|re)|storage|hypervisors?|vmware|esxi"),
+    ("database", r"databases?|dbs?|sql|oracle"),
+    ("storage", r"storage|san|nas|iscsi|nfs|backups?"),
+    ("application", r"applications?|apps?"),
+    ("server", r"servers?|srv|data ?cent(?:er|re)|hypervisors?|vmware|esxi"),
     ("iot", r"iot|printers?|building|hvac|sensors?|smart|media|signage|things"),
+    ("remote", r"vpn|remote (?:access|users?)|anyconnect|globalprotect"),
     ("office", r"users?|staff|office|corp(?:orate)?|clients?|workstations?|employees|desktops?"),
 )  # fmt: skip
 CAMERAS = re.compile(
@@ -527,6 +571,19 @@ class Site:
                 if n.get("purpose") == "guest":
                     room.guess, room.how = "guest", "controller"
                 self.controllers[str(net)] = d
+        # The quarantine network Stratum made itself needs no guess.
+        for r in run(
+            c,
+            """SELECT subnet,vlan FROM quarantine_networks
+            WHERE tenant=:t AND site=:s AND state<>'building'""",
+            **self.where,
+        ):
+            net = impact_scope.network(r.subnet)
+            if net:
+                room = self._room(net)
+                room.name = room.name or "Quarantine"
+                room.vlan = room.vlan or r.vlan
+                room.guess, room.how = "quarantine", "stratum"
         self.lengths = sorted(
             {r.prefix.prefixlen for r in self.rooms.values()}, reverse=True
         )
@@ -1033,14 +1090,21 @@ class Site:
             risky.append("web pages of network devices")
         severity = None
         if answer["state"] == "open":
-            office = target.role not in ("server", "management") and not target.servers
-            severity = "medium" if office or source.role == "phone" else "high"
+            severe = target.role in (*CORE, *SPECIAL) or target.servers
+            mild = source.role in ("phone", "lab", *PEOPLE)
+            severity = "high" if severe and not mild else "medium"
         elif answer["state"] == "partly":
             severity = (
-                "medium" if risky or any(x[2] - x[1] > 1000 for x in extra) else "low"
+                "medium"
+                if risky
+                or source.role == "quarantine"
+                or any(x[2] - x[1] > 1000 for x in extra)
+                else "low"
             )
         elif answer["proved"]:
-            severity = "high" if source.role == "guest" else "medium"
+            severity = "high" if source.role in STRANGERS else "medium"
+        if severity and source.role == "quarantine" and answer["state"] == "open":
+            severity = "high"
         answer.update(
             severity=severity, risky=risky if answer["state"] == "partly" else []
         )
@@ -1050,33 +1114,35 @@ class Site:
     def pairs(self):
         """[(source, target)] the check is about."""
         rooms = sorted(self.rooms.values(), key=lambda r: (r.vlan or 9999, r.prefix))
-        targets = [
-            r
-            for r in rooms
-            if r.role in ("server", "management")
-            or (r.servers and r.role not in LIMITED)
-        ]
         out = []
-        for role in LIMITED:
+        for role, kept in LIMITS.items():
             for a in rooms:
                 if a.role == role:
-                    out += [(a, b) for b in targets if not a.prefix.overlaps(b.prefix)]
-                    if role == "guest":
-                        # A guest has no business in any other network.
-                        out += [
-                            (a, b)
-                            for b in rooms
-                            if b.role == "office"
-                            and b not in targets
-                            and not a.prefix.overlaps(b.prefix)
-                        ]
+                    out += [(a, b) for b in rooms if self._apart(a, b, kept)]
         return out
+
+    @staticmethod
+    def _apart(a, b, kept):
+        """Whether the first network should not reach the second one."""
+        if a.prefix.overlaps(b.prefix):
+            return False
+        if b.role in kept or (a.role == "quarantine" and b.role is None):
+            return True
+        # A network that is not said to be for servers but has some.
+        plain = b.role in (None, "other", *PEOPLE)
+        return plain and bool(b.servers) and a.role not in PEOPLE
 
     def mixed(self):
         """Cameras and phones that sit in the same network as servers: no rule helps."""
         out = []
         for room in self.rooms.values():
-            if not room.servers or room.role in ("camera", "phone", "guest"):
+            if not room.servers or room.role in (
+                "camera",
+                "phone",
+                "guest",
+                "quarantine",
+                "transit",
+            ):
                 continue
             for kind in ("camera", "phone"):
                 if room.kinds[kind]:
@@ -1180,7 +1246,7 @@ def _one(c, tenant, name):
 def report(user, site=""):
     with db.engine.connect() as c:
         sites = [_one(c, user["tenant"], name) for name in _sites(c, user, site)]
-    return {"generated": now(), "roles": ROLES, "limited": LIMITED, "sites": sites}
+    return {"generated": now(), "roles": ROLES, "groups": GROUPS, "sites": sites}
 
 
 _kept: dict[tuple, tuple] = {}
@@ -1357,8 +1423,8 @@ def _wanted(site, a, b, seen, keep):
         x = out.setdefault((r["server"], r["protocol"], r["port"]), {"tick": False, "clients": 0})  # fmt: skip
         x.setdefault("what", r["service"] or f"{r['protocol'].upper()} {r['port']}")
         x["clients"] = r["clients"]
-        # Cameras and phones were put there to talk to something. Guests were not.
-        x["tick"] |= r["needed"] or a.role != "guest"
+        # Cameras and phones were put there to talk to something. Strangers were not.
+        x["tick"] |= r["needed"] or a.role not in STRANGERS
     rows = []
     for (server, protocol, port), x in list(out.items())[:KEEPS]:
         key = f"{server}|{protocol}|{port}"

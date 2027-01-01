@@ -6,7 +6,7 @@
 
 ## What it checks
 
-1. **What each network is for.** Networks come from IP addresses, routing tables and the UniFi and Meraki controllers. Their purpose is guessed from the name (such as `GUEST_WIFI` or `CCTV`) and from the devices in them. Choose a site and correct it under **What each network is for**: the check depends on it.
+1. **What each network is for.** Networks come from IP addresses, routing tables and the UniFi and Meraki controllers. Their purpose is guessed from the name (such as `GUEST_WIFI` or `CCTV`) and from the devices in them. The quarantine network that Stratum made is known without a guess. Choose a site and correct it under **What each network is for**: the check depends on it.
 2. **The way between them.** From the gateway of the first network, Stratum follows the routing tables to the second one, through up to a few routers.
 3. **Every filter on that way.** FortiGate rules in their order, zones, and access lists on routed interfaces from the newest configuration backup.
 4. **What is really used.** Answered connections in the flow records of the last day.
@@ -24,9 +24,28 @@ A rule that depends on something Stratum cannot compare (a schedule, a user grou
 
 Findings also count in the Security menu, on Security › Overview and in the alerts, where they can be dismissed.
 
+## What each kind of network should not reach
+
+| Used for | Should not reach |
+|---|---|
+| Quarantine | Any other network of the site |
+| Untrusted, DMZ | Anything inside: servers, people and devices. Untrusted may reach the DMZ |
+| Guests | Servers, people, industrial systems, payment terminals, test networks |
+| Cameras, Phones, Other devices | Servers, industrial systems, payment terminals |
+| Industrial systems | Servers, people, payment terminals |
+| Payment terminals | Servers, people, industrial systems, test networks |
+| Test and lab | Servers, industrial systems, payment terminals |
+| Office, Remote access (VPN) | Payment terminals |
+| Servers, Applications, Databases, Storage and backup, Network management | Not checked as a source |
+| Transit, Something else | Not checked as a source. Something else counts as a target for Quarantine, and when it has servers |
+
+"Servers" in this table means all five kinds in the last row but one. An office or unnamed network with known servers in it counts as one too. DNS, DHCP and time are always fine. Use Transit for links between routers and firewalls: only the traffic that crosses them is checked, not the link.
+
+A connection that is needed, such as a web server in the DMZ that uses a database, can be marked as meant to be so.
+
 ## Closing a gap
 
-**Show the rules to add** lists the connections that are known: DNS and DHCP servers, and what flow records saw. What is not ticked stops. For guests, only what they need is ticked at first.
+**Show the rules to add** lists the connections that are known: DNS and DHCP servers, and what flow records saw. What is not ticked stops. For guests, untrusted and quarantine networks, only what they need is ticked at first.
 
 - **FortiGate** — address and service objects, one rule per server that stays reachable, the block, and `move` lines that put them above the rule that lets the traffic through now.
 - **IOS, IOS XE, NX-OS, EOS, OS10 and AOS-CX** — entries for the access list on the gateway of the network, or a new list with its binding. Answers to connections that servers open keep working for TCP.

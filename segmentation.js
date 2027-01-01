@@ -95,13 +95,14 @@ const segmentationView = (() => {
       <div class="scroll"><table><thead><tr><th scope="col">From</th>${to.map(n => `<th scope="col">${name(n)}</th>`).join('')}</tr></thead>
       <tbody>${from.map(a => `<tr><th scope="row">${name(a)}</th>${to.map(b => `<td>${cell(by.get(a.prefix + '>' + b.prefix))}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
   }
-  const how = {name:'From its name', devices:'From its devices', controller:'Set on the controller', person:'Set by a person'};
-  function networks(s, roles) {
-    const list = Object.entries(roles);
+  const how = {name:'From its name', devices:'From its devices', controller:'Set on the controller', person:'Set by a person', stratum:'Made by Stratum'};
+  function networks(s, {roles, groups}) {
+    const picked = n => n.how === 'person' ? n.role : '';
+    const list = n => groups.map(([label, of]) => `<optgroup label="${esc(label)}">${options(of.map(r => [r, roles[r]]), picked(n))}</optgroup>`).join('');
     return `<section class="op-box scan-table"><h2>What each network is for</h2><p>A guess from names and devices. Correct it where it is wrong: the check depends on it.</p>
       ${s.networks.length ? table(['Network', 'Used for', 'Devices', 'Servers'], s.networks.map(n => [
         `${esc(n.name || (n.vlan ? 'VLAN ' + n.vlan : n.prefix))}<small>${esc([n.name && n.vlan ? 'VLAN ' + n.vlan : '', n.prefix].filter(Boolean).join(' · '))}</small>`,
-        `<select data-role="${esc(n.prefix)}" aria-label="What ${esc(n.label)} is for">${options([['', n.guess ? `${roles[n.guess]} (guess)` : 'Not known'], ...list], n.how === 'person' ? n.role : '')}</select>${n.how ? `<small>${how[n.how]}</small>` : ''}`,
+        `<select data-role="${esc(n.prefix)}" aria-label="What ${esc(n.label)} is for">${options([['', n.guess ? roles[n.guess] + (n.how === 'stratum' ? '' : ' (guess)') : 'Not known']], picked(n))}${list(n)}</select>${n.how ? `<small>${how[n.how]}</small>` : ''}`,
         formatCount(n.devices),
         n.server_count ? `${esc(some(n.servers.map(x => x.what), 2))}` : '<span class="muted">None known</span>']))
         : '<p>No networks yet. Add them under Network › IP addresses, or wait for routing tables and DHCP.</p>'}</section>`;
@@ -164,7 +165,7 @@ const segmentationView = (() => {
     const lead = !sites.some(s => s.networks.length) ? 'Stratum knows no networks here yet.'
       : !all.length ? 'Nothing to compare yet. Say below what each network is for.'
       : serious.length ? `${plural(serious.length, 'connection')} between networks should not be open.`
-      : blind ? 'No gap found, but not everything could be checked.' : 'Guests, cameras and phones cannot reach the servers.';
+      : blind ? 'No gap found, but not everything could be checked.' : 'No network reaches one it should be kept from.';
     const tile = (label, n, bad) => `<div class="metric ${bad && n ? 'weak' : ''}"><span>${label}</span><strong>${formatCount(n)}</strong></div>`;
     const shown = state.all ? found : found.slice(0, 20);
     root.innerHTML = `<div class="ipam seg"><section class="panel"><div class="wclient-stats">${tile('Open', serious.length, true)}${tile('Closed', closed)}${tile('Not known', blind)}</div>
@@ -172,7 +173,7 @@ const segmentationView = (() => {
       ${found.length ? `<section class="panel hist flows"><div class="flow-tables ids-found"><ul class="ids-findings">${shown.map(({s, x}) => card(s, x, s.of[x.source], s.of[x.target], all.findIndex(y => y.x === x))).join('')}</ul></div>${shown.length < found.length ? `<p class="net-note"><button type="button" class="link" data-all>Show all ${formatCount(found.length)}</button></p>` : ''}</section>` : ''}
       ${mixed(sites)}${sites.map(matrix).join('')}${unknown(sites)}
       ${kept.length ? `<section class="panel"><div class="panel-title"><h2>Meant to be so</h2></div><ul class="fwr-kept">${kept.map(({s, x}) => `<li><span><b>${esc(s.of[x.source].label)} to ${esc(s.of[x.target].label)}</b><small>${esc([$('site').value ? '' : s.site, x.accepted.actor, day(x.accepted.updated), x.accepted.note].filter(Boolean).join(', '))}</small></span><button type="button" data-reopen="${all.findIndex(y => y.x === x)}">Check again</button></li>`).join('')}</ul></section>` : ''}
-      ${one ? networks(one, data.roles) : '<p class="wclient-meta">Choose one site at the top to correct what its networks are for.</p>'}
+      ${one ? networks(one, data) : '<p class="wclient-meta">Choose one site at the top to correct what its networks are for.</p>'}
       <p class="fwr-foot">From routing tables, FortiGate rules, backed-up access lists and flow records. IPv4 only.${one && !one.flows ? ' No flow records here, so connections in use are unknown.' : ''}</p></div>`;
     const on = (query, work) => root.querySelectorAll(query).forEach(b => b.onclick = () => work(b));
     on('[data-plan]', b => plan(all[b.dataset.plan].s, all[b.dataset.plan].x));
