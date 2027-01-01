@@ -178,8 +178,6 @@ const addFirewall = (() => {
       ${!rules ? '' : rules.state==='fail' ? row('fail','warning','Traffic logs',rules.detail) : rules.state==='skip' ? row('skip','dots','Traffic logs',rules.detail) : row('ok','check','Traffic logs',rules.detail)}
       ${saved?.state==='fail' ? row('fail','warning','Save',saved.detail) : ''}
       ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}${state.qnet ? row('skip','dots','Quarantine network','A VLAN for clients in quarantine: internet only, and you can still reach them. Stratum adds it to this firewall and your switches.','<button type="button" data-af="qnet">Set up</button>') : ''}</ul>
-      ${make().after ? `<p class="uh-hint">${icon('guide')}<span>${make().after}</span></p>` : ''}
-      ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}</ul>
       ${byKey() && make().byKey ? `<p class="uh-hint">${icon('guide')}<span>${make().byKey}</span></p>` : ''}
       ${byKey() && state.make==='fortigate' ? `<details class="fg-less"><summary>Give the key fewer rights now</summary><p>The setup's Read/Write on System, Network and Log &amp; Report is no longer needed. Paste this on the FortiGate:</p>
         <pre tabindex="0"><code>${e(less())}</code></pre></details>` : ''}

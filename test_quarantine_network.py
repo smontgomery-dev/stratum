@@ -286,6 +286,16 @@ def test_the_firebox_gets_its_vlan_and_policies(monkeypatch):
     assert box.state() == before
 
 
+@pytest.mark.parametrize("name", ["private", "internet", "block", "block-in", "rdp"])
+def test_a_policy_of_the_firebox_that_is_gone_is_found(monkeypatch, name):
+    box = lab.Box()
+    approve = box_reviewed(monkeypatch, box)
+    assert firebox(monkeypatch, box, "apply", approve=approve)["status"] == "online"
+    del box.rules[f"stratum-quarantine-{name}"]
+    [found] = firebox(monkeypatch, box, "state")["setup"]
+    assert found["state"] == "fail" and f"stratum-quarantine-{name} " in found["detail"]
+
+
 @pytest.mark.parametrize("port", ["1", "2", "4", "0"])
 def test_a_port_with_a_network_is_never_made_a_vlan_port(monkeypatch, port):
     box = lab.Box()
@@ -583,3 +593,51 @@ def test_a_switch_that_cannot_hold_the_undo_is_not_changed(site):
     [switch] = carried(site)["switches"]
     assert switch["stage"] == "failed", switch
     assert site.link.sent == [] and [x for x in site.link.lines if "allowed" in x] == ["switchport trunk allowed vlan 10,20"]  # fmt: skip
+
+
+def test_a_firebox_is_set_up_with_the_account_stratum_made(site, monkeypatch):
+    """No sign-in is asked for, and a scheduled new password waits until the job is over."""
+    box, pin = lab.Box(), __import__("hashlib").sha256(lab.HOST_KEY.public_data).hexdigest()  # fmt: skip
+    uid = firewall("sandbox-box", "sandbox", "watchguard", lab.BOX)
+    with db.engine.begin() as c:
+        db.run(
+            c,
+            """INSERT INTO firewall_accounts(device,secret,port,host_key,actor,changed)
+            VALUES(:d,:s,4118,:k,'admin',:t)""",
+            d=uid, s=wg._seal(list(lab.ADMIN)), k=pin, t=db.now(),
+        )  # fmt: skip
+    asked = []
+
+    async def run(address, account, task, transport=None, opener=None):
+        asked.append(task)
+        server, ssh = await box.listen()
+        monkeypatch.setattr(drivers, "ssh_connect", lambda a, **k: CONNECT("127.0.0.1", **{**k, "port": ssh}))  # fmt: skip
+        monkeypatch.setattr(drivers, "host_key", lambda a, port=22, legacy=False: HOST_KEY("127.0.0.1", ssh, legacy))  # fmt: skip
+        try:
+            return await wgq.run(address, account, task)
+        finally:
+            server.close()
+
+    monkeypatch.setattr(setup, "run", run)
+    before = box.state()
+    # A Firebox does not show its networks, so a site without any has to name them.
+    plan = call(site, "/plan", device=uid)
+    assert plan["choose"] and "under Details" in plan["error"] and plan["links"]
+    plan = call(site, "/plan", device=uid, link="3", access=["10.1.0.0/24"])
+    assert plan.get("approve"), plan
+    keep = {k: plan[k] for k in ("link", "vlan", "subnet", "access", "approve")}
+    found = call(site, device=uid, **keep)
+    assert found["network"]["state"] == "ready", found
+    assert [(x["op"], x["sign"], x["pin"]) for x in asked] == [("qnet-read", list(lab.ADMIN), pin), ("qnet-read", list(lab.ADMIN), pin), ("qnet-apply", list(lab.ADMIN), pin)]  # fmt: skip
+    with db.engine.begin() as c:
+        held = db.run(c, "SELECT until_at FROM devices WHERE id=:i", i=uid).scalar()
+    assert held > db.now()
+    with pytest.raises(Exception, match="being read or changed right now"):
+        wg._begin({"name": "Stratum", "tenant": "default", "scope": "", "role": "admin", "platform_admin": False}, uid, "auto", own=True)  # fmt: skip
+    gone = call(site, "/remove", site="sandbox")
+    assert gone["network"] is None and box.state() == before
+    # While its password changes, nothing else signs in.
+    with db.engine.begin() as c:
+        db.run(c, "UPDATE firewall_accounts SET pending='x' WHERE device=:d", d=uid)
+    r = site.client.post("/quarantine-network/plan", json={"device": uid, "link": "3"})
+    assert r.status_code == 409 and "being changed" in r.json()["detail"]

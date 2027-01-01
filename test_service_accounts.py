@@ -870,3 +870,19 @@ def test_a_new_account_refused_for_a_moment_is_not_lost(client, monkeypatch):
     drive(switches)
     assert stored(uid) == [mine, secret] and not page(client)[uid]["problem"]
     assert not sql("SELECT 1 FROM credential_items WHERE secret IS NOT NULL")
+
+
+def test_the_hub_waits_after_a_start_too(monkeypatch):
+    """It is a process of its own and hands out jobs at switches as well."""
+    import connector_hub
+
+    monkeypatch.setattr(own, "STARTED", 0)
+    monkeypatch.setattr(connector_hub.db, "init", lambda: None)
+
+    def stop(_name):
+        raise InterruptedError
+
+    monkeypatch.setattr(connector_hub.events, "setup", stop)
+    with pytest.raises(InterruptedError):
+        asyncio.run(connector_hub.main())
+    assert own.STARTED and own.quiet(own.STARTED - 1)

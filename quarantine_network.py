@@ -67,6 +67,7 @@ LEASE = 110  # longer than any job
 ACCESS = 8
 OLD = "The Stratum Relay of this site is too old for this. It updates itself; try again later."
 SIGN_IN = "Sign in as an administrator of this firewall. Stratum has no sign-in that may change it."
+ACCESS_MISSING = "Enter the networks you manage this site from under Details: they may reach a client in quarantine."  # fmt: skip
 WAIT = 900  # a job at a switch that nobody picked up
 # Switches whose links take one more VLAN with a single "add" command.
 ADDS = ("ios", "iosxe", "nxos", "eos")
@@ -273,8 +274,6 @@ def _task(x, found, c, user, site, addresses):
             if not y["wan"] and n.is_private and not n.is_link_local and n.prefixlen >= 16 and not n.overlaps(subnet):  # fmt: skip
                 inside.append(n)
         access = sorted(set(inside))[:ACCESS]
-    if not access:
-        raise HTTPException(422, "Enter the networks you manage this site from under Details: they may reach a client in quarantine.")  # fmt: skip
     return {
         "vlan": vlan,
         "subnet": str(subnet),
@@ -330,6 +329,8 @@ async def plan(user, session, request, x: Ask):
     }
     if facts["present"]:
         return {**out, "error": f"This firewall already has {side.VLAN}. Remove it first."}  # fmt: skip
+    if not task["access"]:
+        return {**out, "error": ACCESS_MISSING, "choose": task["link"] is None}
     if task["link"] is None:
         return {**out, "choose": True}  # the one thing Stratum cannot know
     try:
@@ -439,6 +440,8 @@ async def create(user, session, request, x: Ask):
         # The same checks as the review, against what the site has now.
         facts = {"links": [], "routes": [], "vlans": [], "typed": True}
         task = _task(x, facts, c, user, data.site, [])
+    if not task["access"]:
+        raise HTTPException(422, ACCESS_MISSING)
     uid = await asyncio.to_thread(_begin, user, x, data, task)
     found = {"status": "error", "reason": "The request ended before the firewall answered.", "left": True}  # fmt: skip
     try:

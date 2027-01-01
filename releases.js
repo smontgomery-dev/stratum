@@ -1,5 +1,29 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.1",
+    "date": "2027-01-01",
+    "id": "8dd8b89b9ba3",
+    "features": [
+      "Stratum sets up the quarantine network of a site. One question, **Set up the quarantine network?**, under Security › Quarantine and at the end of Add firewall. Stratum adds the VLAN `stratum-quarantine-vlan`, a network in 172.16, DHCP and the policies to a FortiGate or WatchGuard Firebox, and then carries the VLAN to the switches.",
+      "A client in the quarantine network reaches the internet and none of your networks: every private network is blocked and logged, and nothing is opened from the internet. You can still reach the client with RDP, SSH, VNC and ping from your own networks, and with ScreenConnect.",
+      "Everything Stratum adds is named `stratum-quarantine-…` and says \"Created by Stratum\". Nothing that exists is changed, a failed step is taken back, and Remove takes away only Stratum's parts.",
+      "Move to the quarantine VLAN is offered on a switch once it has the VLAN. Until then Stratum says so and offers Shut the port.",
+      "Stratum makes an administrator account for itself on a switch and signs in with that one. It gets a new random password every 15 days. Cisco IOS, IOS XE, NX-OS, Catalyst 9800 and Cisco Business, Arista EOS, Aruba CX, Juniper and Dell OS10.",
+      "A switch you add gets its account after the first poll, when Let Stratum make its own account is ticked. For devices already in Stratum, choose Create on all once under Configuration › Device logins. Nothing changes there by itself.",
+      "The account and the SNMP user Stratum made on a WatchGuard Firebox now get new passwords every 15 days as well.",
+      "The page Switch passwords is now called Device logins. It shows when each password was changed and when the next change is due. Choose 7, 15, 30, 60 or 90 days, or never.",
+      "A change that fails leaves the working login in place. Stratum tries again, sends an alert after the second failure, and says why.",
+      "Adding a firewall also turns on logging in its rules, so allowed traffic shows under Firewall logs: FortiGate, Palo Alto, WatchGuard, Sophos, Juniper SRX, MikroTik, OPNsense and pfSense. What the rules allow does not change, and a tick in the review leaves them alone.",
+      "pfSense is set up completely from its administrator sign-in: the SNMP package, the SNMP user, the rule for it, logs and the entry in Stratum.",
+      "OPNsense takes an administrator sign-in, not only an API key, and gets its firewall rule for SNMP from Stratum.",
+      "A UniFi console at a site sends its logs to the Stratum Relay as soon as it is added.",
+      "When device changes are turned off, a platform administrator can turn them on right in Add a firewall."
+    ],
+    "fixes": [
+      "When a WatchGuard Firebox refuses the syslog command, Stratum asks the Firebox itself how it wants it and uses that. It also picks a free syslog server by itself and tries other ports than 514."
+    ]
+  },
+  {
     "version": "2026.12.31.3",
     "date": "2026-12-31",
     "id": "5a9a7148a219",
