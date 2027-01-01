@@ -100,6 +100,8 @@ When a rule changes, bump `CRITERIA_VERSION` in `recommendations.py` and update 
 | Rule | Severity | Criterion |
 |---|---|---|
 | `unplanned_changes` · Configuration changed outside Stratum | Medium | Configuration-change messages with no Stratum change plan for the site within an hour. |
+| `typed_login` · Signs in with a typed login | Low | A device where Stratum could have an account of its own, and uses a login somebody typed. |
+| `service_account_failing` · Stratum cannot change its password | Medium | Two changes in a row of the password of Stratum's own account did not work. |
 | `no_backup` · No configuration backup schedule | Low | A managed switch without a backup schedule. |
 | `backup_stale` · Configuration backup failing or old | Medium | The last backup failed, or the newest copy is older than twice the schedule. |
 

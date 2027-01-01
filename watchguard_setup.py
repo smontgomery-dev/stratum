@@ -50,11 +50,13 @@ from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+import config_save
 import connection_checks
 import db
 import drivers
 import fortigate_setup as setup
 import port_config
+import service_accounts
 import tenancy
 from fortigate_setup import Problem, digest, line
 
@@ -634,7 +636,11 @@ async def _find_out(box, opener):
 
 async def _rotate(box, opener):
     old, new = box.task["old"], box.task["new"]
-    refused, works = "", new["account"]
+    refused, works, snmp = "", new["account"], True
+    if box.task.get("own"):
+        # Nobody is watching. An SNMP user that does not take the stored passwords was
+        # changed on the Firebox by somebody: leave it alone.
+        snmp = (await answers(box.address, old["snmp"], opener, (0, 2)))[0]
     try:
         async with box.open(box.name, old["account"]) as sh:
             # Asked first: a Firebox that takes no changes now gets none.
@@ -643,13 +649,18 @@ async def _rotate(box, opener):
             try:
                 await sh.run(account_command(box.name, new["account"], "Device-Administrator"), "the password")  # fmt: skip
             except Refused as exc:
-                # The SNMP passwords can still change.
-                refused, works = str(exc), old["account"]
-        async with box.open(box.name, works) as sh:
-            await sh.configure()
-            await sh.run(snmp_command(new["snmp"]), "SNMP")
-            await sh.main()
-        if not (await answers(box.address, new["snmp"], opener))[0]:
+                try:
+                    # The role stays as it is when only the password is named.
+                    await sh.run(f"device-mgmt-user {box.name} Firebox-DB password {new['account']}", "the password")  # fmt: skip
+                except Refused:
+                    # The SNMP passwords can still change.
+                    refused, works = str(exc), old["account"]
+        if snmp:
+            async with box.open(box.name, works) as sh:
+                await sh.configure()
+                await sh.run(snmp_command(new["snmp"]), "SNMP")
+                await sh.main()
+        if snmp and not (await answers(box.address, new["snmp"], opener))[0]:
             async with box.open(box.name, works) as sh:
                 await sh.configure()
                 await sh.run(snmp_command(old["snmp"]), "SNMP")
@@ -657,6 +668,8 @@ async def _rotate(box, opener):
     except (Login, Refused):
         pass  # what the Firebox has now is found out next
     lines = await _find_out(box, opener)
+    if not snmp:
+        lines = [line("user", "left", "The SNMP user does not answer with the passwords Stratum has, so Stratum left it alone.") if x["part"] == "user" and x["state"] == "fail" else x for x in lines]  # fmt: skip
     return [line("account", x["state"], f"{refused} {x['detail']}") if refused and x["part"] == "account" else x for x in lines]  # fmt: skip
 
 
@@ -886,6 +899,7 @@ async def start(user, session_, data: Start, request, add):
                 a=user["name"],
                 t=db.now(),
             )
+            service_accounts.firebox(c, uid, user["name"])
             tenancy.log(
                 c,
                 user["name"],
@@ -926,17 +940,48 @@ def view(user, uid):
             "actor": row["actor"],
             "unsure": bool(row["pending"]),
             "blocked": setup.refusal(c, user),
+            "every": service_accounts.every(c, user["tenant"])
+            if config_save.enabled(c, service_accounts.SETTING)
+            else 0,
+            **service_accounts.plan(c, uid),
         }
 
 
-def _begin(user, uid, what):
-    """(the Firebox, its job). New passwords are stored before the Firebox hears of them."""
+def account(c, uid):
+    """Stratum's own account on a Firebox for another job of the server: {"name",
+    "password", "port", "pin"}, for Box.open(). Call it in the transaction that starts
+    the job, and hold the device there with devices.until_at: a scheduled change does not
+    start on a device that is held (_begin). Raises 409 when there is none, or
+    while its password is changing."""
+    row = (
+        db.run(c, "SELECT * FROM firewall_accounts WHERE device=:d", d=uid)
+        .mappings()
+        .first()
+    )
+    held = _open(row["secret"]) if row else None
+    if not held:
+        raise HTTPException(409, "Stratum has no account on this Firebox.")
+    if row["pending"]:
+        raise HTTPException(409, "The password of this Firebox is being changed. Try again in a few minutes.")  # fmt: skip
+    return {
+        "name": held[0],
+        "password": held[1],
+        "port": row["port"],
+        "pin": row["host_key"],
+    }
+
+
+def _begin(user, uid, what, own=False):
+    """(the Firebox, its job). New passwords are stored before the Firebox hears of them.
+    own: Stratum's own schedule asks, which was agreed to with the account."""
     with db.engine.begin() as c:
         _, row = _row(c, user, uid)
         if not row:
             raise HTTPException(409, "Stratum has no account on this Firebox.")
-        if why := setup.refusal(c, user):
+        if not own and (why := setup.refusal(c, user)):
             raise HTTPException(409, why)
+        if what == "auto":
+            what = "settle" if row["pending"] else "rotate"
         stored = db.run(
             c, "SELECT address,site,secret FROM devices WHERE id=:d", d=uid
         ).mappings().one()  # fmt: skip
@@ -947,6 +992,16 @@ def _begin(user, uid, what):
         if what == "rotate":
             if row["pending"]:
                 raise HTTPException(409, "The last change is not settled. Find out first which passwords work.")  # fmt: skip
+            if (
+                own
+                and db.run(
+                    c,
+                    "SELECT 1 FROM devices WHERE id=:d AND until_at>:t",
+                    d=uid,
+                    t=db.now(),
+                ).first()
+            ):
+                raise HTTPException(409, "The Firebox is being read or changed right now. Try again in a moment.")  # fmt: skip
             if snmp[0] != SNMP:
                 raise HTTPException(409, "The SNMP sign-in of this Firebox was changed by hand in Stratum, so Stratum does not replace it.")  # fmt: skip
             new = _made()
@@ -969,6 +1024,7 @@ def _begin(user, uid, what):
             "relays": [],
             "new": new,
             "old": {"account": account[1], "snmp": [lines[0], lines[-1]]},
+            "own": own,
         }
         target = SimpleNamespace(address=stored["address"], site=stored["site"])
         return target, task
@@ -981,6 +1037,7 @@ def _finish(user, uid, target, task, found):
     with db.engine.begin() as c:
         if lines.get("account") == "done":
             db.run(c, "UPDATE firewall_accounts SET secret=:s,actor=:a,changed=:t WHERE device=:d", s=_seal([task["name"], task["new"]["account"]]), a=user["name"], t=db.now(), d=uid)  # fmt: skip
+            service_accounts.firebox(c, uid, user["name"])
         if lines.get("user") == "done":
             db.run(c, "UPDATE devices SET secret=:s WHERE id=:d", s=_seal([SNMP, "\n".join(task["new"]["snmp"])]), d=uid)  # fmt: skip
         if settled:
@@ -1017,3 +1074,49 @@ async def change(user, session_, uid, data: Change, request):
         "setup": found.get("setup"),
         "unsure": not settled,
     }
+
+
+async def scheduled(uid):
+    """Stratum's own schedule (service_accounts.worker): new passwords, or first how the
+    last change ended. Returns (worked, in words, whether a part of it changed). worked is
+    None when the Firebox was not reached or not asked."""
+
+    def prepare():
+        with db.engine.connect() as c:
+            row = db.run(c, "SELECT tenant FROM devices WHERE id=:d", d=uid).first()
+        if not row:
+            raise HTTPException(404, "Firewall not found")
+        user = {"name": "Stratum", "tenant": row.tenant, "scope": "", "role": "admin", "platform_admin": False}  # fmt: skip
+        return user, *_begin(user, uid, "auto", own=True)
+
+    try:
+        user, target, task = await asyncio.to_thread(prepare)
+    except HTTPException as problem:
+        if problem.detail.startswith("The Firebox is being read"):
+            return None, "", False
+        return False, problem.detail, False
+    settling = task["op"] == "watchguard-settle"
+    taken, found = True, None
+    try:
+        taken, found = await connection_checks.run_own(
+            uid, user["tenant"], target, (task["name"], task["old"]["account"]), task
+        )
+    finally:
+        await asyncio.to_thread(_finish, user, uid, target, task, found or {})
+    if not taken:
+        if not settling:
+            await asyncio.to_thread(_forget, uid)
+        return None, "Nobody took the job: is the Stratum Relay of this site connected?", False  # fmt: skip
+    lines = {x["part"]: x for x in (found or {}).get("setup") or []}
+    if not lines:
+        why = (found or {}).get("reason") or "The Firebox did not answer in time."
+        return False, why, False
+    account, snmp = lines["account"], lines["user"]
+    if account["state"] == "done" and snmp["state"] == "fail":
+        return False, snmp["detail"], False
+    if account["state"] == "done":
+        return True, "" if snmp["state"] == "done" else snmp["detail"], False
+    if settling and account["state"] == "ready":
+        # The change before never arrived. The next round makes a new one.
+        return None, "The last change did not reach the Firebox. Stratum tries again.", False  # fmt: skip
+    return False, account["detail"], snmp["state"] == "done"

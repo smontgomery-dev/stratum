@@ -53,6 +53,7 @@ import reboots
 import replacement
 import reports
 import routing
+import service_accounts
 import site_scans
 import software_updates
 import speedtests
@@ -984,6 +985,7 @@ async def main():
         quarantine.worker(),
         auto_quarantine.worker(),
         credential_rotation.worker(),
+        service_accounts.worker(),
         netsearch.worker(),
         dbfailover.worker(),
         port_worker(),

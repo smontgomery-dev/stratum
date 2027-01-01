@@ -2,6 +2,16 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.01.1 · 2027-01-01 · `107686637146`
+
+### Features and improvements
+
+- Stratum makes an administrator account for itself on a switch and signs in with that one. It gets a new random password every 15 days. Cisco IOS, IOS XE, NX-OS, Catalyst 9800 and Cisco Business, Arista EOS, Aruba CX, Juniper and Dell OS10.
+- A switch you add gets its account after the first poll, when Let Stratum make its own account is ticked. For devices already in Stratum, choose Create on all once under Configuration › Device logins. Nothing changes there by itself.
+- The account and the SNMP user Stratum made on a WatchGuard Firebox now get new passwords every 15 days as well.
+- The page Switch passwords is now called Device logins. It shows when each password was changed and when the next change is due. Choose 7, 15, 30, 60 or 90 days, or never.
+- A change that fails leaves the working login in place. Stratum tries again, sends an alert after the second failure, and says why.
+
 ## 2026.12.31.3 · 2026-12-31 · `5a9a7148a219`
 
 ### Features and improvements

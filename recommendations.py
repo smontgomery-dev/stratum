@@ -28,6 +28,7 @@ import db
 import issues as issue_store
 import lifecycle
 import platforms
+import service_accounts
 from db import now, run
 from tenancy import scope
 
@@ -234,6 +235,16 @@ RULES = {
         "configuration",
         "No configuration backup schedule",
         "A managed switch without a backup schedule.",
+    ),
+    "typed_login": (
+        "security",
+        "Signs in with a typed login",
+        "A device where Stratum could have an account of its own, and uses a login somebody typed.",
+    ),
+    "service_account_failing": (
+        "security",
+        "Stratum cannot change its password",
+        "Two changes in a row of the password of Stratum's own account did not work.",
     ),
     "backup_stale": (
         "configuration",
@@ -455,6 +466,7 @@ def gather(c, user, site=""):
         "remote": remote,
         "connectors": connectors,
         "backups": backups,
+        "accounts": service_accounts.findings(c, params),
         "alerting": alerting,
         "targets": targets,
         "hardware": assets.reader(c, params["tenant"]),
@@ -1056,6 +1068,26 @@ def site_rules(f, by_id, user):
                     page="wizards",
                 )
             if user["role"] == "admin":
+                account = f["accounts"].get(d["id"])
+                if account == "typed":
+                    yield finding(
+                        "typed_login",
+                        "low",
+                        site=site,
+                        device=d,
+                        action="Let Stratum make its own account there. It then changes the password by itself.",
+                        page="switch-passwords",
+                    )
+                elif account:
+                    yield finding(
+                        "service_account_failing",
+                        "medium",
+                        site=site,
+                        device=d,
+                        evidence=[("Last try", account)],
+                        action="Fix what the last try says, then choose Change now or Try again.",
+                        page="switch-passwords",
+                    )
                 job = f["backups"].get(d["id"])
                 if not platforms.has(d["platform"], platforms.BACKUP):
                     pass

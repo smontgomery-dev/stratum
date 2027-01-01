@@ -179,7 +179,7 @@ When SNMP gives no answer, a FortiGate with a token is read over the REST API al
 - It is not offered while **Port changes** is off under **Settings › Device writes**, or when the organization wants a second administrator to approve changes. **Set up by hand** asks for the SNMP user instead.
 - To see allowed traffic, turn on **Send a log message** in the policies you care about. [Stratum Flare](flare.md#a-watchguard-firebox) stays a setup by hand.
 
-**Change the passwords later.** On the page of the Firebox, **Access Stratum manages** shows when they were last changed, and **Change it now** gives the administrator and the SNMP user new ones. Only an administrator can do it, and nothing changes them on a schedule. Stratum keeps the new passwords beside the old ones until it has signed in with them. If the connection breaks in between, the page says so and **Find out** tries both. Nobody is ever shown a password.
+**Change the passwords later.** On the page of the Firebox, **Access Stratum manages** shows when they were last changed, and **Change it now** gives the administrator and the SNMP user new ones. Only an administrator can do it. Stratum also does it by itself every 15 days; set how often under **Configuration › Device logins** ([service-accounts.md](service-accounts.md)). Stratum keeps the new passwords beside the old ones until it has signed in with them. If the connection breaks in between, the page says so and **Find out** tries both. Nobody is ever shown a password.
 
 Removing the firewall from Stratum deletes the stored passwords, not the administrator `stratum` or the policy `Stratum-SNMP` on the Firebox. Delete those there.
 

@@ -1,6 +1,8 @@
-# Switch passwords
+# Switch passwords by hand
 
-**Configuration › Switch passwords** changes the password Stratum signs in with, or the SNMP user of a site, on many switches at once. It is off until a platform administrator turns it on there or in **Settings › Device writes** (Password changes on switches). Only administrators see the page.
+Stratum can also have [an account of its own](service-accounts.md) on a switch and change that one by itself. This page is about changing a login yourself.
+
+**Configuration › Device logins** changes the password Stratum signs in with, or the SNMP user of a site, on many switches at once. It is off until a platform administrator turns it on there or in **Settings › Device writes** (Password changes on switches). Only administrators see the page.
 
 Tested with simulated switches only. Start with one spare switch of each platform.
 

@@ -462,7 +462,7 @@ def _decide(c, user, rid, approve, note):
             row,
             "approved",
             "failed" if why else "done",
-            result=why or "Started. Follow it under Configuration, Switch passwords.",
+            result=why or "Started. Follow it under Configuration, Device logins.",
             finished=now(),
         )
 

@@ -129,6 +129,7 @@ class Setting(BaseModel):
         "capture",
         "quarantine",
         "logins",
+        "service_accounts",
     ] = "save_startup"
 
 
@@ -141,10 +142,12 @@ WRITE_NAMES = {
     "capture": "Packet capture on switches",
     "quarantine": "Block clients on controllers and firewalls",
     "logins": "Password changes on switches",
+    "service_accounts": "Stratum's own accounts on devices",
 }
 # On until a platform administrator turns them off: port changes (port_config.py),
-# and the remote console, which is how administrators work on their switches.
-DEFAULT_ON = {"ports", "console"}
+# and the remote console, which is how administrators work on their switches. So are
+# Stratum's own accounts (service_accounts.py): each one is asked for by an administrator.
+DEFAULT_ON = {"ports", "console", "service_accounts"}
 
 
 def support(platform):
