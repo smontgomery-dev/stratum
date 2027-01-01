@@ -71,8 +71,6 @@ const quarantineNetwork = (() => {
       <div class="pair"><label>VLAN<input name="vlan" inputmode="numeric" maxlength="4" autocomplete="off" value="${e(v.vlan ?? p.vlan)}"></label>
         <label>Network<input name="subnet" maxlength="18" autocomplete="off" value="${e(v.subnet ?? p.subnet)}"></label></div>
       <label>Networks that may reach a quarantined client (RDP, SSH, VNC, ping)<input name="access" maxlength="300" autocomplete="off" value="${e((v.access ?? p.access ?? []).join(', '))}"></label>
-      <label>What a quarantined client may still reach, on port 443<input name="hosts" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" value="${e((v.hosts ?? p.hosts ?? []).join(', '))}">
-        <small>ScreenConnect’s cloud by default, so you can still connect to the client. Empty for nothing.</small></label>
       <button type="button" data-qn="again"${off()}>Check again</button></details>`;
   }
   function askStep() {
@@ -80,7 +78,7 @@ const quarantineNetwork = (() => {
     if (!p) return `${head('Quarantine network')}${signIn()}${alert()}${progress()}<div class="actions"><button type="button" data-qn="close">Not now</button>${state.needSign ? `<button type="submit" class="primary"${off()}>Continue</button>` : ''}</div>`;
     const where = p.choose ? '' : ` on <b>${e(p.typed ? 'interface '+p.link : p.link)}</b>`;
     return `${head('Set up the quarantine network?')}
-      <p class="qn-lead">Stratum adds VLAN <b>${e(p.vlan)}</b> <code>${e(names().vlan)}</code> (${e(p.subnet)})${where} of ${e(p.name)}, with its policies${p.switches ? `, and then carries it to your ${p.switches===1 ? 'switch' : p.switches+' switches'}` : ''}. Nothing you have is changed.</p>
+      <p class="qn-lead">Stratum adds VLAN <b>${e(p.vlan)}</b> <code>${e(names().vlan)}</code> (${e(p.subnet)})${where} of ${e(p.name)}. A client in it reaches the internet and none of your networks${p.switches ? `, and then carries it to your ${p.switches===1 ? 'switch' : p.switches+' switches'}` : ''}. Nothing you have is changed.</p>
       ${p.choose ? choice(p) : ''}${signIn()}${details(p)}${alert()}${progress()}
       <div class="actions"><button type="button" data-qn="close"${off()}>Not now</button><button type="submit" class="primary"${off()}>${p.choose || !p.approve ? 'Continue' : 'Set up'}</button></div>`;
   }
@@ -145,7 +143,6 @@ const quarantineNetwork = (() => {
     state.choice.subnet = el.subnet.value.trim() || p.subnet;
     state.choice.access = list(el.access.value);
     if (!state.choice.access.length) delete state.choice.access;
-    state.choice.hosts = list(el.hosts.value);
   }
   async function submit() {
     if (state.busy) return;
@@ -158,7 +155,7 @@ const quarantineNetwork = (() => {
       return review();
     }
     // What was reviewed is what is sent.
-    const made = await send('quarantine-network',{...asked(), link:String(p.link), vlan:p.vlan, subnet:p.subnet, access:p.access, hosts:p.hosts, approve:p.approve},'Setting up the firewall. This can take a minute…');
+    const made = await send('quarantine-network',{...asked(), link:String(p.link), vlan:p.vlan, subnet:p.subnet, access:p.access, approve:p.approve},'Setting up the firewall. This can take a minute…');
     if (!state) return;
     if (!made) return draw();
     state.sign = null;
@@ -180,7 +177,7 @@ const quarantineNetwork = (() => {
     box.addEventListener('change',event=>{
       if (!state || state.busy) return;
       // Another choice is another review: the button says Continue until it is read again.
-      if (['link','vlan','subnet','access','hosts'].includes(event.target.name)) {
+      if (['link','vlan','subnet','access'].includes(event.target.name)) {
         keep();
         if (state.plan) state.plan = {...state.plan, approve:''};
         if (event.target.name==='link' && state.plan?.choose) return review();
@@ -214,7 +211,7 @@ const quarantineNetwork = (() => {
     catch { return }
     if (!host.isConnected) return;
     host.innerHTML = `<section class="panel"><div class="panel-title"><h2>Quarantine network</h2></div>
-      <p class="wclient-meta">A VLAN that Stratum adds to the firewall and the switches of a site. A client in it is cut off, and you can still reach it.</p>
+      <p class="wclient-meta">A VLAN that Stratum adds to the firewall and the switches of a site. A client in it reaches the internet and none of your networks, and you can still reach it.</p>
       ${table(['Site','Network','Switches',''],found.map(s=>[e(s.site),...summary(s)]))}<p class="wclient-meta" id="qn-said" role="status"></p></section>`;
     const say = text => { const p = $('qn-said'); if (p) p.textContent = text };
     const act = async (path, site, busy, title, verb, question) => {

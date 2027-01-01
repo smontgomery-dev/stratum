@@ -1,7 +1,7 @@
 # Quarantine network
 
-A client in quarantine is cut off from your network, and you can still reach it for remote
-support. Stratum sets that network up for you: one VLAN per site, on the firewall and on the
+A client in quarantine reaches the internet and none of your networks, and you can still
+reach it for remote support. Stratum sets that network up for you: one VLAN per site, on the firewall and on the
 switches.
 
 ## One question
@@ -26,8 +26,9 @@ change." Nothing that is on the firewall is changed.
 | Network | a /26 from 172.16.200.0 to 172.16.249.192 that no site of yours uses. The firewall is .1 |
 | DHCP | .10 to .62, for 8 hours |
 | In | RDP, SSH, VNC and ping from the networks of the site (Site settings, or else the networks behind the firewall) |
-| Out | `*.screenconnect.com` on TCP 443, and DNS to the servers the firewall gives out |
-| Everything else | blocked and logged, both ways, above your own policies |
+| Out | the whole internet. DNS to the servers the firewall gives out |
+| Private networks | blocked and logged: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 and 100.64.0.0/10, so also your other VLANs, VPN tunnels and the firewall's own management |
+| From the internet in | nothing is opened |
 
 FortiGate: interface `stratum-quar` with the alias `stratum-quarantine-vlan` (FortiOS allows
 15 characters), no administrative access. Firebox: VLAN and policies with the full names.
@@ -67,10 +68,14 @@ Stratum added, and not while a client is held in the VLAN. The switches keep the
 
 - FortiGate and WatchGuard Firebox. Other firewalls: make the VLAN by hand and enter its
   number under Quarantine VLAN.
-- ScreenConnect in ConnectWise's cloud. For your own ScreenConnect server, enter its name
-  under Details; its relay port (8041 by default) is not opened yet.
-- A FortiGate matches `*.screenconnect.com` only for names the client looked up through the
-  DNS servers the FortiGate gives out.
+- A quarantined client keeps its internet access, so ScreenConnect and other remote tools
+  work, and so does whatever else is on it. To cut a client off completely, choose **Shut the
+  port**.
+- Two clients in quarantine are in the same VLAN and can reach each other through the
+  switches. Stratum does not isolate ports from each other.
+- On a Firebox the order of policies is the Firebox's own (auto-order). Stratum's block of
+  private networks is more specific than its internet policy and is placed first; with manual
+  order, check that it is above.
 - Stratum does not check the firewall by itself on a schedule. Use **Check**.
 - Wi-Fi networks and FortiSwitches on FortiLink are not set up.
 - Tested against simulated firewalls and switches only (`quarantine_lab.py`). The Firebox

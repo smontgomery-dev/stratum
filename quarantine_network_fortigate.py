@@ -8,7 +8,7 @@ Adds, after a review, and takes away again. Every name begins with stratum-quara
   management access and a DHCP server,
 - address and service objects,
 - policies, above the administrator's own: remote access in from the chosen networks,
-  ScreenConnect and DNS out, and everything else from the quarantine network to the
+  DNS and the internet out, every private network blocked, and everything else to the
   internet denied with a log line. Whatever no policy allows, a FortiGate denies anyway;
   when a policy of the administrator's names the interface "any", which would match the
   new VLAN too, two more policies deny everything from and to it.
@@ -173,11 +173,10 @@ def lines(found, task):
     for source in task["access"]:
         if behind(found, source) in (IFACE, task["link"]) and IPv4Network(source).overlaps(side.net(task["subnet"])):  # fmt: skip
             raise Problem(f"{source} is the quarantine network itself.")
-    if task.get("hosts") and side.servers(found, task):
-        if not any(x["wan"] for x in found["links"]):
-            raise Problem("This FortiGate shows no interface to the internet, so Stratum cannot tell where ScreenConnect is reached.")  # fmt: skip
-        for ip in side.servers(found, task):
-            behind(found, f"{ip}/32", True)
+    if not any(x["wan"] for x in found["links"]):
+        raise Problem("This FortiGate shows no interface to the internet, so Stratum cannot tell where the internet is reached.")  # fmt: skip
+    for ip in side.servers(found, task):
+        behind(found, f"{ip}/32", True)
     return said
 
 
@@ -258,57 +257,55 @@ class End(setup.Gate):
                     "nat": "disable",
                 }
             )
-        hosts = t.get("hosts") or []
-        if hosts and dns:
-            targets = []
-            for n, host in enumerate(hosts, 1):
-                body = {"name": f"{NAME}-host-{n}", "type": "fqdn", "fqdn": host, "comment": NOTE}  # fmt: skip
-                await self.add("policy", ADDRESS, "name", body)
-                targets.append({"name": body["name"]})
-            resolvers = []
-            for n, ip in enumerate(dns, 1):
-                body = {"name": f"{NAME}-dns-{n}", "type": "ipmask", "subnet": f"{ip} 255.255.255.255", "comment": NOTE}  # fmt: skip
-                await self.add("policy", ADDRESS, "name", body)
-                resolvers.append((behind(found, f"{ip}/32", True), body["name"]))
-            await self.add("policy", SERVICE, "name", {"name": f"{NAME}-web", "tcp-portrange": "443", "comment": NOTE})  # fmt: skip
+        outside = set(self.wans())
+        if dns:
             await self.add("policy", SERVICE, "name", {"name": f"{NAME}-names", "tcp-portrange": "53", "udp-portrange": "53", "comment": NOTE})  # fmt: skip
-            outside = set(self.wans())
-            for n, link in enumerate(self.wans(), 1):
-                rules.append(
-                    {
-                        "name": f"{NAME}-screenconnect" + (f"-{n}" if n > 1 else ""),
-                        "srcintf": [{"name": IFACE}],
-                        "dstintf": [{"name": link}],
-                        "srcaddr": mine,
-                        "dstaddr": targets,
-                        "action": "accept",
-                        "service": [{"name": f"{NAME}-web"}],
-                        "nat": "enable",
-                    }
-                )
-            for n, (link, name) in enumerate(resolvers, 1):
-                rules.append(
-                    {
-                        "name": f"{NAME}-dns-{n}",
-                        "srcintf": [{"name": IFACE}],
-                        "dstintf": [{"name": link}],
-                        "srcaddr": mine,
-                        "dstaddr": [{"name": name}],
-                        "action": "accept",
-                        "service": [{"name": f"{NAME}-names"}],
-                        "nat": "enable" if link in outside else "disable",
-                    }
-                )
+        for n, ip in enumerate(dns, 1):
+            # Before the block of private networks: the DNS server may be one of yours.
+            body = {"name": f"{NAME}-dns-{n}", "type": "ipmask", "subnet": f"{ip} 255.255.255.255", "comment": NOTE}  # fmt: skip
+            await self.add("policy", ADDRESS, "name", body)
+            link = behind(found, f"{ip}/32", True)
+            rules.append(
+                {
+                    "name": f"{NAME}-dns-{n}",
+                    "srcintf": [{"name": IFACE}],
+                    "dstintf": [{"name": link}],
+                    "srcaddr": mine,
+                    "dstaddr": [{"name": body["name"]}],
+                    "action": "accept",
+                    "service": [{"name": f"{NAME}-names"}],
+                    "nat": "enable" if link in outside else "disable",
+                }
+            )
+        private = []
+        for n, network in enumerate(side.PRIVATE, 1):
+            body = {"name": f"{NAME}-private-{n}", "type": "ipmask", "subnet": mask(network), "comment": NOTE}  # fmt: skip
+            await self.add("policy", ADDRESS, "name", body)
+            private.append({"name": body["name"]})
         rows = await table(self.api, POLICY, "policy")
         # A policy on "any" interface would match the new VLAN as well.
         loose = any("any" in setup_names(r.get(k)) for r in rows for k in ("srcintf", "dstintf"))  # fmt: skip
         deny = {"srcaddr": everything, "dstaddr": everything, "action": "deny", "service": [{"name": "ALL"}]}  # fmt: skip
+        ways = ["any"] if loose else self.wans()
+        for n, link in enumerate(ways, 1):
+            # A private network the firewall reaches through the internet side, too.
+            rules.append({"name": f"{NAME}-private" + (f"-{n}" if n > 1 else ""), "srcintf": [{"name": IFACE}], "dstintf": [{"name": link}], **deny, "dstaddr": private})  # fmt: skip
+        for n, link in enumerate(self.wans(), 1):
+            rules.append(
+                {
+                    "name": f"{NAME}-internet" + (f"-{n}" if n > 1 else ""),
+                    "srcintf": [{"name": IFACE}],
+                    "dstintf": [{"name": link}],
+                    "srcaddr": mine,
+                    "dstaddr": everything,
+                    "action": "accept",
+                    "service": [{"name": "ALL"}],
+                    "nat": "enable",
+                }
+            )
         if loose:
             rules.append({"name": f"{NAME}-block", "srcintf": [{"name": IFACE}], "dstintf": [{"name": "any"}], **deny})  # fmt: skip
             rules.append({"name": f"{NAME}-block-in", "srcintf": [{"name": "any"}], "dstintf": [{"name": IFACE}], **deny})  # fmt: skip
-        else:
-            for n, link in enumerate(self.wans(), 1):
-                rules.append({"name": f"{NAME}-block" + (f"-{n}" if n > 1 else ""), "srcintf": [{"name": IFACE}], "dstintf": [{"name": link}], **deny})  # fmt: skip
         number = max((int(r.get("policyid") or 0) for r in rows), default=0)
         first_ = next((r for r in rows if not str(r.get("name")).startswith("stratum-")), None)  # fmt: skip
         for rule in rules:
@@ -371,8 +368,14 @@ async def missing(api, task):
     own = [r for r in rows if str(r.get("name")).startswith(NAME + "-")]
     if not any(n.startswith(f"{NAME}-access") for n in names):
         out.append(f"The policy {NAME}-access is gone.")
-    if not any(n.startswith(f"{NAME}-block") for n in names):
-        out.append(f"The policy {NAME}-block is gone.")
+    stops = [i for i, n in enumerate(names) if n.startswith(f"{NAME}-private")]
+    opens = [i for i, n in enumerate(names) if n.startswith(f"{NAME}-internet")]
+    if not stops:
+        out.append(f"The policy {NAME}-private is gone: private networks are no longer blocked.")  # fmt: skip
+    elif opens and max(stops) > min(opens):
+        out.append(f"The policy {NAME}-private is below {NAME}-internet now, so it blocks nothing.")  # fmt: skip
+    if any(r.get("action") == "deny" and r.get("status") != "disable" and str(r.get("name")).startswith(f"{NAME}-private") and len(r.get("dstaddr") or []) != len(side.PRIVATE) for r in rows):  # fmt: skip
+        out.append(f"The policy {NAME}-private no longer names every private network.")
     if any(r.get("status") == "disable" for r in own):
         out.append("A policy of the quarantine network is turned off.")
     # Another policy that names the interface could let a client out.

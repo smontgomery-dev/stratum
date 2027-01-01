@@ -20,7 +20,7 @@ import quarantine_network_side as side
 import quarantine_network_watchguard as wgq
 import watchguard_setup as wg
 
-TASK = {"vlan": 873, "subnet": "172.16.213.0/26", "link": "internal", "access": ["10.1.0.0/24", "10.44.0.0/16"], "hosts": ["*.screenconnect.com"]}  # fmt: skip
+TASK = {"vlan": 873, "subnet": "172.16.213.0/26", "link": "internal", "access": ["10.1.0.0/24", "10.44.0.0/16"]}  # fmt: skip
 HOW = ("refuse", "lost", "done", "dead")
 CONNECT, HOST_KEY = drivers.ssh_connect, drivers.host_key
 
@@ -67,7 +67,7 @@ def test_the_review_writes_nothing_and_the_setup_adds_only_its_own():
     names = [r["name"] for r in after[lab.POLICY]]
     # Stratum's block lists stay on top, the administrator's policies below.
     assert names[0] == "stratum-flare-in" and names[-2:] == ["lan out", "voice out"]
-    assert names[1:-2] == ["stratum-quarantine-access", "stratum-quarantine-screenconnect", "stratum-quarantine-dns-1", "stratum-quarantine-dns-2", "stratum-quarantine-block"]  # fmt: skip
+    assert names[1:-2] == ["stratum-quarantine-access", "stratum-quarantine-dns-1", "stratum-quarantine-dns-2", "stratum-quarantine-private", "stratum-quarantine-internet"]  # fmt: skip
     assert all(r["logtraffic"] == "all" and "Created by Stratum" in r["comments"] for r in after[lab.POLICY] if r["name"].startswith("stratum-quarantine"))  # fmt: skip
     # What a client in quarantine can do, as the FortiGate reads its policies.
     assert (
@@ -75,12 +75,15 @@ def test_the_review_writes_nothing_and_the_setup_adds_only_its_own():
     )
     assert gate.reaches("stratum-quar", "internal") is None  # nothing allows it: denied
     assert gate.reaches("stratum-quar", "voice") is None
-    out = gate.reaches("stratum-quar", "wan1")
-    assert out["name"] == "stratum-quarantine-screenconnect" and out["service"] == [{"name": "stratum-quarantine-web"}]  # fmt: skip
-    host = next(
-        r for r in after[lab.ADDRESS] if r["name"] == "stratum-quarantine-host-1"
-    )
-    assert (host["type"], host["fqdn"]) == ("fqdn", "*.screenconnect.com")
+    # Out: the internet, with NAT, and its DNS servers. No private network, whatever is
+    # behind the internet side, and nothing is opened from the internet in.
+    out = gate.passes("stratum-quar", "wan1", "203.0.113.80")
+    assert (out["name"], out["action"], out["nat"], out["service"]) == ("stratum-quarantine-internet", "accept", "enable", [{"name": "ALL"}])  # fmt: skip
+    assert gate.passes("stratum-quar", "wan1", "96.45.45.45")["name"] == "stratum-quarantine-dns-1"  # fmt: skip
+    for private in ("10.9.9.9", "172.16.0.1", "172.31.255.254", "192.168.1.1", "169.254.169.254", "100.64.0.1"):  # fmt: skip
+        stop = gate.passes("stratum-quar", "wan1", private)
+        assert (stop["name"], stop["action"]) == ("stratum-quarantine-private", "deny"), private  # fmt: skip
+    assert gate.reaches("wan1", "stratum-quar") is None
     assert forti(gate, "state")["setup"] == [{"part": "vlan", "state": "ready", "detail": "Everything is in place."}]  # fmt: skip
 
 
@@ -135,9 +138,14 @@ def test_a_policy_on_any_interface_is_blocked_both_ways():
     gate = lab.Forti()
     gate.tables[lab.POLICY].append({"policyid": 12, "name": "everything", "srcintf": [{"name": "any"}], "dstintf": [{"name": "any"}], "srcaddr": [{"name": "all"}], "dstaddr": [{"name": "all"}], "service": [{"name": "ALL"}], "action": "accept", "status": "enable"})  # fmt: skip
     assert forti(gate, "apply", approve=reviewed(gate))["status"] == "online"
+    stop = gate.passes("stratum-quar", "internal", "10.1.0.20")
+    assert (stop["name"], stop["action"]) == ("stratum-quarantine-private", "deny")
+    assert gate.passes("stratum-quar", "internal", "203.0.113.9")["name"] == "stratum-quarantine-block"  # fmt: skip
     assert (
-        gate.reaches("stratum-quar", "internal")["name"] == "stratum-quarantine-block"
+        gate.reaches("internal", "stratum-quar")["name"] == "stratum-quarantine-access"
     )
+    assert gate.passes("wan1", "stratum-quar", "172.16.213.20")["name"] == "stratum-quarantine-block-in"  # fmt: skip
+    assert gate.passes("stratum-quar", "wan1", "203.0.113.9")["name"] == "stratum-quarantine-internet"  # fmt: skip
     assert (
         gate.reaches("voice", "stratum-quar")["name"] == "stratum-quarantine-block-in"
     )
@@ -200,11 +208,22 @@ def test_what_somebody_changed_later_is_found():
     gate = lab.Forti()
     assert forti(gate, "apply", approve=reviewed(gate))["status"] == "online"
     rows = gate.tables[lab.POLICY]
-    rows.remove(next(r for r in rows if r["name"] == "stratum-quarantine-block"))
+    rows.remove(next(r for r in rows if r["name"] == "stratum-quarantine-private"))
     rows.insert(0, {"policyid": 40, "name": "let them out", "srcintf": [{"name": "stratum-quar"}], "dstintf": [{"name": "wan1"}], "srcaddr": [{"name": "all"}], "dstaddr": [{"name": "all"}], "service": [{"name": "ALL"}], "action": "accept"})  # fmt: skip
     next(r for r in gate.tables[lab.LINK] if r["name"] == "stratum-quar")["allowaccess"] = "https"  # fmt: skip
     said = " ".join(x["detail"] for x in forti(gate, "state")["setup"])
-    assert "stratum-quarantine-block is gone" in said and "let them out now allows" in said and "management access" in said  # fmt: skip
+    assert "stratum-quarantine-private is gone" in said and "let them out now allows" in said and "management access" in said  # fmt: skip
+
+
+def test_a_block_of_private_networks_that_was_moved_down_is_found():
+    gate = lab.Forti()
+    assert forti(gate, "apply", approve=reviewed(gate))["status"] == "online"
+    rows = gate.tables[lab.POLICY]
+    stop = next(r for r in rows if r["name"] == "stratum-quarantine-private")
+    rows.remove(stop)
+    rows.append(stop)
+    said = " ".join(x["detail"] for x in forti(gate, "state")["setup"])
+    assert "below stratum-quarantine-internet" in said
 
 
 # ---------------------------------------------------------------- the Firebox
@@ -253,8 +272,11 @@ def test_the_firebox_gets_its_vlan_and_policies(monkeypatch):
     rules = {k: v for k, v in box.rules.items() if k.startswith("stratum-")}
     assert sorted(rules) == sorted(f"stratum-quarantine-{x}" for x in wgq.RULES)
     assert rules["stratum-quarantine-rdp"] == {"type": "RDP", "from": "network-ip 10.1.0.0/24 network-ip 10.44.0.0/16", "to": "alias stratum-quarantine-vlan", "action": "allowed", "log": True}  # fmt: skip
+    assert rules["stratum-quarantine-private"] == {"type": "Any", "from": "alias stratum-quarantine-vlan", "to": "network-ip 10.0.0.0/8 network-ip 172.16.0.0/12 network-ip 192.168.0.0/16 network-ip 169.254.0.0/16 network-ip 100.64.0.0/10", "action": "denied", "log": True}  # fmt: skip
+    assert rules["stratum-quarantine-internet"] == {"type": "Any", "from": "alias stratum-quarantine-vlan", "to": "alias Any-External", "action": "allowed", "log": True}  # fmt: skip
     assert (
-        rules["stratum-quarantine-screenconnect"]["to"] == 'FQDN "*.screenconnect.com"'
+        rules["stratum-quarantine-dns"]["to"]
+        == "host-ip 9.9.9.9 host-ip 149.112.112.112"
     )
     assert rules["stratum-quarantine-block"] == {"type": "Any", "from": "alias stratum-quarantine-vlan", "to": "alias Any", "action": "denied", "log": True}  # fmt: skip
     # What was there is as it was.
@@ -429,9 +451,7 @@ def call(at, path="", **body):
 def made(at):
     plan = call(at, "/plan", device=at.fw)
     assert plan.get("approve"), plan
-    keep = {
-        k: plan[k] for k in ("link", "vlan", "subnet", "access", "hosts", "approve")
-    }
+    keep = {k: plan[k] for k in ("link", "vlan", "subnet", "access", "approve")}
     return plan, call(at, device=at.fw, **keep)
 
 
@@ -470,7 +490,7 @@ def test_one_prompt_sets_up_the_firewall_and_the_switch(site):
     plan, found = made(site)
     # The review read, and wrote nothing. Stratum chose everything itself.
     assert (plan["vlan"], plan["link"], plan["switches"]) == (873, "internal", 1)
-    assert IPv4Network(plan["subnet"]) in qn.BLOCKS and plan["hosts"] == ["*.screenconnect.com"]  # fmt: skip
+    assert IPv4Network(plan["subnet"]) in qn.BLOCKS  # fmt: skip
     assert site.tasks == ["qnet-read", "qnet-apply"]
     net = found["network"]
     assert (net["state"], net["vlan"], net["drift"]) == ("ready", 873, [])
@@ -538,9 +558,7 @@ def test_a_firewall_that_fails_halfway_leaves_no_row_and_no_parts(site):
     before = site.gate.state()
     plan = call(site, "/plan", device=site.fw)
     site.gate.fault = lab.Fault(6, "refuse")
-    keep = {
-        k: plan[k] for k in ("link", "vlan", "subnet", "access", "hosts", "approve")
-    }
+    keep = {k: plan[k] for k in ("link", "vlan", "subnet", "access", "approve")}
     found = call(site, device=site.fw, **keep)
     assert found["error"] and not found["left"]
     assert site.gate.state() == before

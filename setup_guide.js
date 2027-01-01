@@ -41,7 +41,7 @@ const setupGuide = (() => {
       needs:() => locations.length ? '' : 'sites',
       checks:() => [['Mailbox connected', data.alerts.mailbox], ['Someone receives alert email', data.alerts.recipients], ['A rule is on', data.alerts.rule]],
       actions:() => [{label:'Set up alerts', page:'alerts'}]},
-    quarantine:{title:'Set up the quarantine network', brief:'Cut a client off and still reach it.',
+    quarantine:{title:'Set up the quarantine network', brief:'Internet only, and you can still reach the client.',
       text:'Stratum adds a VLAN named stratum-quarantine-vlan to the firewall and the switches of a site. Add the firewall and the switches first.',
       needs:() => devices.length ? '' : 'devices',
       actions:() => [{label:'Open Quarantine', page:'quarantine'}]},

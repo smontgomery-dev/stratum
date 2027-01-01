@@ -25,7 +25,9 @@ HOURS = (
 )
 # What an administrator may open to a client in quarantine: (name, protocol, port).
 REMOTE = (("rdp", "tcp", 3389), ("ssh", "tcp", 22), ("vnc", "tcp", 5900))
-SCREENCONNECT = "*.screenconnect.com"  # ConnectWise's cloud; its addresses change
+# Everything private, and what is never on the internet: a client in quarantine reaches
+# none of it, whichever way the firewall would send it.
+PRIVATE = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10")  # fmt: skip
 
 
 def net(text):
@@ -85,17 +87,15 @@ def said(found, task, title, more=()):
     """The review, the same words for every make."""
     link = clear(found, task)
     first, last = pool(task)
-    hosts, dns = task.get("hosts") or [], servers(found, task)
+    dns = servers(found, task)
     out = [
         ("vlan", "change", f"Add VLAN {task['vlan']} named {VLAN} on {link['name']}, with the address {gateway(task)}/{net(task['subnet']).prefixlen}. {link['name']} itself is not changed."),
         ("dhcp", "change", f"Give out {first} to {last} in it, for {HOURS} hours."),
         ("remote", "change", f"Allow RDP, SSH, VNC and ping from {', '.join(task['access'])} to the quarantine network, with logging."),
     ]  # fmt: skip
-    if hosts and dns:
-        out.append(("access", "change", f"Allow the quarantine network out to {', '.join(hosts)} on port 443 only, and to ask {' and '.join(map(str, dns))} for names."))  # fmt: skip
-    elif hosts:
-        out.append(("access", "skip", f"The firewall has no DNS server set, so a client in quarantine cannot find {hosts[0]}. Nothing is allowed out."))  # fmt: skip
-    out.append(("block", "change", "Block and log everything else from and to the quarantine network, above your other policies."))  # fmt: skip
+    names = f" It may ask {' and '.join(map(str, dns))} for names." if dns else ""
+    out.append(("access", "change", f"Allow the quarantine network out to the internet, and block it from every private network ({', '.join(PRIVATE[:3])} and link-local).{names}"))  # fmt: skip
+    out.append(("block", "change", "Block and log everything else to the quarantine network, above your other policies."))  # fmt: skip
     return [{"part": p, "state": s, "detail": d[:500]} for p, s, d in [*out, *more]]
 
 

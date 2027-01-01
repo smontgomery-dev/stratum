@@ -32,7 +32,6 @@ import asyncio
 import hashlib
 import ipaddress
 import json
-import re
 import secrets
 from ipaddress import IPv4Network
 from types import SimpleNamespace
@@ -65,13 +64,12 @@ PARTS = {"vlan", "dhcp", "remote", "access", "block"}
 VLANS = (873, 867, 859, 853, 839, 829, 827, 823, 821, 811, 797, 787, 773, 769, 761, 757, 751, 743, 739, 733, 727, 719, 709, 701, 691, 683, 677, 673, 661, 659, 653, 647, 643, 641, 631, 619, 617, 613, 607, 601)  # fmt: skip
 BLOCKS = [IPv4Network(f"172.16.{x}.{y}/26") for x in range(200, 250) for y in (0, 64, 128, 192)]  # fmt: skip
 LEASE = 110  # longer than any job
-ACCESS, HOSTS = 8, 4
+ACCESS = 8
 OLD = "The Stratum Relay of this site is too old for this. It updates itself; try again later."
 SIGN_IN = "Sign in as an administrator of this firewall. Stratum has no sign-in that may change it."
 WAIT = 900  # a job at a switch that nobody picked up
 # Switches whose links take one more VLAN with a single "add" command.
 ADDS = ("ios", "iosxe", "nxos", "eos")
-HOST = re.compile(r"^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$")
 
 
 class Model(BaseModel):
@@ -93,8 +91,6 @@ class Ask(Model):
     vlan: Annotated[int, Field(ge=2, le=4094)] | None = None
     subnet: IPv4Network | None = None
     access: list[IPv4Network] | None = Field(default=None, min_length=1, max_length=ACCESS)  # fmt: skip
-    # Names a client in quarantine may still reach on port 443. Empty: none.
-    hosts: list[Annotated[str, Field(max_length=253)]] | None = Field(default=None, max_length=HOSTS)  # fmt: skip
     approve: str = Field(default="", pattern=r"^([0-9a-f]{64})?$")
 
 
@@ -279,15 +275,11 @@ def _task(x, found, c, user, site, addresses):
         access = sorted(set(inside))[:ACCESS]
     if not access:
         raise HTTPException(422, "Enter the networks you manage this site from under Details: they may reach a client in quarantine.")  # fmt: skip
-    hosts = [side.SCREENCONNECT] if x.hosts is None else [h.strip().lower() for h in x.hosts]  # fmt: skip
-    if bad := next((h for h in hosts if not HOST.fullmatch(h)), None):
-        raise HTTPException(422, f"{bad[:60]} is not a host name. Enter names such as support.example.com or *.screenconnect.com.")  # fmt: skip
     return {
         "vlan": vlan,
         "subnet": str(subnet),
         "link": x.link or suggest(found, addresses),
         "access": sorted({str(n) for n in access}),
-        "hosts": hosts,
     }
 
 
@@ -368,7 +360,6 @@ def _view(c, user, row):
         "gateway": str(side.gateway(task)),
         "link": row["link"],
         "access": task["access"],
-        "hosts": task["hosts"],
         "checked": row["checked"],
         "drift": json.loads(row["drift"] or "[]"),
         "created": row["created"],

@@ -17,7 +17,7 @@ show commands print. Nothing here was captured from a device.
 import copy
 import json
 import re
-from ipaddress import IPv4Interface
+from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 from urllib.parse import unquote
 
 import asyncssh
@@ -109,6 +109,28 @@ class Forti:
             come = {x["name"] for x in r["srcintf"]}
             go = {x["name"] for x in r["dstintf"]}
             if come & {source, "any"} and go & {target, "any"}:
+                return r
+        return None
+
+    def passes(self, source, target, to):
+        """The first policy that matches a packet to an address, as for reaches()."""
+        named = {r["name"]: r for r in self.tables[ADDRESS]}
+
+        def within(row):
+            for x in row["dstaddr"]:
+                if x["name"] == "all":
+                    return True
+                a, m = named[x["name"]]["subnet"].split()
+                if IPv4Address(to) in IPv4Network(f"{a}/{m}"):
+                    return True
+            return False
+
+        for r in self.tables[POLICY]:
+            if r.get("status") == "disable":
+                continue
+            come = {x["name"] for x in r["srcintf"]}
+            go = {x["name"] for x in r["dstintf"]}
+            if come & {source, "any"} and go & {target, "any"} and within(r):
                 return r
         return None
 

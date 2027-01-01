@@ -177,7 +177,7 @@ const addFirewall = (() => {
       ${logs.state==='skip' ? row('skip','dots','Logs',logs.detail) : state.heard ? row('ok','check','Logs','Logs are arriving.') : logs.state==='fail' ? row('fail','warning','Logs',logs.detail) : row('wait','sync','Logs','Set up. The first message comes within a few minutes.')}
       ${!rules ? '' : rules.state==='fail' ? row('fail','warning','Traffic logs',rules.detail) : rules.state==='skip' ? row('skip','dots','Traffic logs',rules.detail) : row('ok','check','Traffic logs',rules.detail)}
       ${saved?.state==='fail' ? row('fail','warning','Save',saved.detail) : ''}
-      ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}${state.qnet ? row('skip','dots','Quarantine network','A VLAN for clients you cut off, which you can still reach. Stratum adds it to this firewall and your switches.','<button type="button" data-af="qnet">Set up</button>') : ''}</ul>
+      ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}${state.qnet ? row('skip','dots','Quarantine network','A VLAN for clients in quarantine: internet only, and you can still reach them. Stratum adds it to this firewall and your switches.','<button type="button" data-af="qnet">Set up</button>') : ''}</ul>
       ${make().after ? `<p class="uh-hint">${icon('guide')}<span>${make().after}</span></p>` : ''}
       ${byKey() ? '' : row('ok','check','Your sign-in','It was not stored.'+(make().kept ? ' '+make().kept : ''))}${blocking}</ul>
       ${byKey() && make().byKey ? `<p class="uh-hint">${icon('guide')}<span>${make().byKey}</span></p>` : ''}

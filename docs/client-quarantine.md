@@ -23,8 +23,8 @@ The switches are those of **Configure port**: Cisco IOS, IOS XE and NX-OS, Arist
 Aruba CX, Cisco Business and FortiSwitch. Sites with a Stratum Relay work the same way.
 
 **Stratum makes the quarantine VLAN** on a FortiGate or WatchGuard firewall and on your
-switches: see [Quarantine network](quarantine-network.md). A client in it is cut off and can
-still be reached for remote support. On other firewalls you make the VLAN, give it no route to
+switches: see [Quarantine network](quarantine-network.md). A client in it reaches the internet, none
+of your networks, and can still be reached for remote support. On other firewalls you make the VLAN, give it no route to
 the rest of the network, and enter its number on the Quarantine page.
 
 A client that changes VLAN keeps its old IP address until it asks for a new one. **Restart

@@ -8,7 +8,7 @@ It adds, every name beginning with stratum-quarantine:
   vlan stratum-quarantine-vlan   in the Custom zone, which no policy of the Firebox's own
                                  names, with an address and a DHCP server
   rule stratum-quarantine-rdp, -ssh, -vnc, -ping     from the chosen networks to the VLAN
-  rule stratum-quarantine-screenconnect, -dns        from the VLAN out
+  rule stratum-quarantine-dns, -private, -internet   from the VLAN out
   rule stratum-quarantine-block, -block-in           everything else, denied and logged
 
 What is different from a FortiGate, and the review says it:
@@ -44,7 +44,7 @@ WEB = "Fireware Web UI, Network › Interfaces"
 PORTS = 32  # interface numbers that are offered
 # The policy templates of Fireware that are used, by the name of the rule.
 TEMPLATES = {"rdp": "RDP", "ssh": "SSH", "vnc": "VNC", "ping": "Ping"}
-RULES = (*TEMPLATES, "screenconnect", "dns", "block", "block-in")
+RULES = (*TEMPLATES, "dns", "private", "internet", "block", "block-in")
 
 
 def number(task):
@@ -134,10 +134,10 @@ def commands(found, task):
         ("vlan", "exit", "the VLAN", None),
     ]  # fmt: skip
     rules = [(name, f"policy-type {kind} from {sources(t)} to alias {VLAN}", "allowed") for name, kind in TEMPLATES.items()]  # fmt: skip
-    hosts = t.get("hosts") or []
-    if hosts and dns:
-        rules.append(("screenconnect", f"policy-type HTTPS from alias {VLAN} to " + " ".join(f'FQDN "{h}"' for h in hosts), "allowed"))  # fmt: skip
+    if dns:
         rules.append(("dns", f"policy-type DNS from alias {VLAN} to " + " ".join(f"host-ip {ip}" for ip in dns), "allowed"))  # fmt: skip
+    rules.append(("private", f"policy-type Any from alias {VLAN} to " + " ".join(f"network-ip {n}" for n in side.PRIVATE), "denied"))  # fmt: skip
+    rules.append(("internet", f"policy-type Any from alias {VLAN} to alias Any-External", "allowed"))  # fmt: skip
     rules.append(("block", f"policy-type Any from alias {VLAN} to alias Any", "denied"))
     rules.append(("block-in", f"policy-type Any from alias Any to alias {VLAN}", "denied"))  # fmt: skip
     for name, kind, action in rules:
