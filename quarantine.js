@@ -322,7 +322,7 @@ const quarantineView = (() => {
         ${data.open.length ? `<div class="q-cards">${data.open.map(card).join('')}</div>` : empty('shield','No client is in quarantine','Choose Quarantine on a client in Network › Clients.')}
         ${off.length ? `<p class="wclient-meta">${off.map(esc).join(' ')} ${platformAdmin ? '<button type="button" class="link" data-q-writes>Open Device writes</button>' : 'A platform administrator can change this under Settings › Device writes.'}</p>` : ''}</section>
       <div id="qn-panel"></div>
-      <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">One per site. Stratum fills it in when it sets up the quarantine network below. Set by hand, give it no route to the rest of the network: your firewall decides what it can reach.</p>
+      <section class="panel"><div class="panel-title"><h2>Quarantine VLAN</h2></div><p class="wclient-meta">One per site. Stratum fills it in when it sets up the quarantine network. Set by hand, give it no route to the rest of the network: your firewall decides what it can reach.</p>
         ${table(['Site','VLAN','Set by',''],data.sites.map((s,i)=>[esc(s.site),s.vlan ? `VLAN ${s.vlan}` : '<span class="muted">Not set</span>',esc(s.vlan ? s.actor : '—'),`<button type="button" data-q-vlan="${i}">${s.vlan ? 'Change' : 'Set'}</button>`]))}</section>
       ${adviceView.settings(advice)}
       ${data.past.length ? `<section class="panel"><div class="panel-title"><h2>Ended</h2></div>${table(['Client','Where',...(site ? [] : ['Site']),'What','Started','Ended','By'],rows.map(q=>[

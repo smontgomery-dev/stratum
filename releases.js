@@ -1,5 +1,44 @@
 const stratumReleases = [
   {
+    "version": "2027.01.01.1",
+    "date": "2027-01-01",
+    "id": "493862d202f5",
+    "features": [
+      "Stratum has a new default look on every page, the sign-in screen and the phone app: deep blue-black surfaces, green for status and for where you are, orange only for the main button, and simple line icons.",
+      "Stratum has a new logo, a hexagon with an S. It is also the browser icon and the icon of the phone app.",
+      "The earlier look and logo stay as a theme called Havron, under Appearance.",
+      "Click Links and ports, Routing, Hardware or Unreachable at the top of Stratum Pulse to see what is wrong: the device, the port or neighbor, since when, and the message the device sent. Clicking an issue in the list shows the same.",
+      "The top of Stratum Pulse shows only the counts.",
+      "The menu has a Troubleshooting section with ping and traceroute, speed test, cables and optics, packet capture, call quality, syslog and traps, and the system log. These pages moved there from Operations, Network and Administration. Links to them still work.",
+      "Stratum sets up the quarantine network of a site. One question, **Set up the quarantine network?**, under Security › Quarantine and at the end of Add firewall. Stratum adds the VLAN `stratum-quarantine-vlan`, a network in 172.16, DHCP and the policies to a FortiGate or WatchGuard Firebox, and then carries the VLAN to the switches.",
+      "A client in the quarantine network reaches the internet and none of your networks: every private network is blocked and logged, and nothing is opened from the internet. You can still reach the client with RDP, SSH, VNC and ping from your own networks, and with ScreenConnect.",
+      "Everything Stratum adds is named `stratum-quarantine-…` and says \"Created by Stratum\". Nothing that exists is changed, a failed step is taken back, and Remove takes away only Stratum's parts.",
+      "Move to the quarantine VLAN is offered on a switch once it has the VLAN. Until then Stratum says so and offers Shut the port.",
+      "Stratum makes an administrator account for itself on a switch and signs in with that one. It gets a new random password every 15 days. Cisco IOS, IOS XE, NX-OS, Catalyst 9800 and Cisco Business, Arista EOS, Aruba CX, Juniper and Dell OS10.",
+      "A switch you add gets its account after the first poll, when Let Stratum make its own account is ticked. For devices already in Stratum, choose Create on all once under Configuration › Device logins. Nothing changes there by itself.",
+      "The account and the SNMP user Stratum made on a WatchGuard Firebox now get new passwords every 15 days as well.",
+      "The page Switch passwords is now called Device logins. It shows when each password was changed and when the next change is due. Choose 7, 15, 30, 60 or 90 days, or never.",
+      "A change that fails leaves the working login in place. Stratum tries again, sends an alert after the second failure, and says why.",
+      "Adding a firewall also turns on logging in its rules, so allowed traffic shows under Firewall logs: FortiGate, Palo Alto, WatchGuard, Sophos, Juniper SRX, MikroTik, OPNsense and pfSense. What the rules allow does not change, and a tick in the review leaves them alone.",
+      "pfSense is set up completely from its administrator sign-in: the SNMP package, the SNMP user, the rule for it, logs and the entry in Stratum.",
+      "OPNsense takes an administrator sign-in, not only an API key, and gets its firewall rule for SNMP from Stratum.",
+      "A UniFi console at a site sends its logs to the Stratum Relay as soon as it is added.",
+      "When device changes are turned off, a platform administrator can turn them on right in Add a firewall.",
+      "Security › Segmentation knows more kinds of networks: DMZ, Untrusted, Transit, Applications, Databases, Storage and backup, Remote access (VPN), Industrial systems, Payment terminals, Quarantine, and Test and lab. Each has its own rules for what it should not reach, and Stratum guesses them from the name.",
+      "Security › Threat intelligence shows under each list whether one match is a finding, needs a second list, or is context only. Platform administrators can have a finding for one wide list again under Keys and allowlist."
+    ],
+    "fixes": [
+      "Lists of one site no longer repeat the site's name on every row, such as Interfaces, Devices, Access points and Backups. Lists that hold several sites still show it.",
+      "When a WatchGuard Firebox refuses the syslog command, Stratum asks the Firebox itself how it wants it and uses that. It also picks a free syslog server by itself and tries other ports than 514.",
+      "A name or address that only one wide, machine-made threat list names is no longer a finding. It is noted under Security › Threat intelligence, marked \"Noted only\". It becomes a finding when a second list of another publisher names it too. The wide lists are HaGeZi, Phishing.Database, Phishing Army, DigitalSide, Botvrij.eu, Threatview.io, Infoblox and CIRCL OSINT.",
+      "Lists of attackers and of addresses taken from name lists (Emerging Threats compromised hosts and block list, HaGeZi addresses) no longer raise a finding at all. A device that reaches such an address, or an attacker that reaches an open port, is noted only.",
+      "A connection from outside to a device is a finding only when a checked list names the address, such as Spamhaus DROP.",
+      "Lists whose entries somebody checked still raise a finding with one match: Spamhaus DROP, Feodo Tracker, SSL Blacklist, CERT Polska, URLhaus, ThreatFox, C2IntelFeeds, OpenPhish, Stratum Flare and VirusTotal.",
+      "DNS lookups, blocked DNS lookups, decrypted traffic, incidents and the security overview follow the same rule. A client that was stopped at a name on one wide list no longer raises an alert.",
+      "Names of Instagram, Netflix video and Google's AMP cache, which one list called phishing, no longer match and are no longer blocked."
+    ]
+  },
+  {
     "version": "2026.12.31.3",
     "date": "2026-12-31",
     "id": "5a9a7148a219",

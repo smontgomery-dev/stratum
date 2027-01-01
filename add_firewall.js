@@ -203,6 +203,8 @@ end`;
 
   // ---------------------------------------------------------------- acting
   function draw(focus) {
+    // Loading a site redraws the form while somebody types: the cursor stays where it was.
+    const at = document.activeElement, typing = body().contains(at) && at.name, spot = typing && at.type!=='number' ? [at.selectionStart,at.selectionEnd] : null;
     const top = dialog().scrollTop, open = body().querySelector('.fg-less:not(.af-more)')?.open, more = body().querySelector('.af-more')?.open;
     body().innerHTML = head() + (state.step ? [null,reviewStep,doneStep][state.step]() : !state.make ? makeStep() : make().open ? handStep() : signInStep());
     if (open && !focus) body().querySelector('.fg-less:not(.af-more)')?.setAttribute('open','');
@@ -210,6 +212,11 @@ end`;
     dialog().scrollTop = focus ? 0 : top;
     if (focus) (body().querySelector('input[required]:not([disabled])') || body().querySelector('#af-makes button,.primary'))?.focus({preventScroll:true});
     else if (state.error) body().querySelector('.alert')?.scrollIntoView({block:'nearest'});
+    const field = !focus && typing && body().elements[typing];
+    if (field?.focus && !field.disabled) {
+      field.focus({preventScroll:true});
+      if (spot?.[0]!=null && field.setSelectionRange) field.setSelectionRange(...spot);
+    }
   }
   function keep() {
     const el = body().elements;

@@ -5297,7 +5297,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 
 /* Connect two firewalls (site_vpn.js). */
 .sv-end {border:1px solid var(--line);border-radius:10px;background:var(--input);padding:14px 16px;margin:0 0 14px;min-width:0}
-#sv-body,#qn-body .sv-end h3,.sv-end legend {display:flex;align-items:center;gap:10px}
+:is(#sv-body,#qn-body) .sv-end h3,.sv-end legend {display:flex;align-items:center;gap:10px}
 .sv-end legend {padding:0 6px;margin-left:-6px;font-size:14px}
 .sv-end legend small {color:var(--muted)}
 .sv-end .fw-logo {width:26px;height:26px;border-radius:7px;font-size:10px}
@@ -5323,14 +5323,14 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .sv-pairs>div>span small {color:var(--muted);margin:0}
 .sv-pairs .sv-nets {max-height:none;overflow:visible}
 .sv-chosen {margin:0;padding:0 0 0 18px;font-size:12.5px;line-height:1.7}
-#sv-body,#qn-body .sv-end h3 svg.icon {width:16px;height:16px}
+:is(#sv-body,#qn-body) .sv-end h3 svg.icon {width:16px;height:16px}
 @media (max-width:560px) {.sv-pairs>div {grid-template-columns:minmax(0,1fr)}}
 .sv-values {display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 16px;margin:0 0 12px;font-size:12.5px}
 .sv-values dt {color:var(--muted)}
 .sv-values dd {margin:0;overflow-wrap:anywhere}
 .sv-values button {min-height:28px;padding:0 10px;font-size:12px}
 .sv-keep {align-self:center;color:var(--muted)}
-#sv-body,#qn-body .test-steps [data-state=wait] svg {color:var(--muted)}
+:is(#sv-body,#qn-body) .test-steps [data-state=wait] svg {color:var(--muted)}
 .sv-list {display:grid;gap:10px;margin:0 0 18px;padding:0;list-style:none}
 .sv-list li {display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .sv-list div {flex:1 1 260px;min-width:0}
@@ -5397,4 +5397,5 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 #qn-panel {min-width:0}
 #qn-panel:empty {display:none}
 #qn-panel td:last-child {white-space:nowrap;text-align:right}
-#qn-panel td:last-child button {margin-left:6px}
+#qn-panel td:last-child button {display:inline-flex;margin-left:14px}
+#qn-panel td small {white-space:normal}
