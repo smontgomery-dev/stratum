@@ -25,6 +25,13 @@ from tenancy import log, require_admin
 
 # Makes that can ban a client's address (firewall_ban.py).
 HOLDS = ("fortigate",)
+# Where the page of a make is when its sign-in here names no port.
+PORTS = {"watchguard": 8080, "sophos": 4444}
+# What to look at when no page answers.
+HINTS = {
+    "watchguard": "A Firebox has its page on 8080, for the networks in its policy "
+    "WatchGuard Web UI: the Stratum Relay's network has to be one of them.",
+}
 NONE = {
     "config": False,
     "quarantine": False,
@@ -65,11 +72,16 @@ def firewall(c, user, uid):
 
 def port(c, uid):
     """Where the firewall's page most likely is: where its API is."""
-    secret = run(c, "SELECT secret FROM devices WHERE id=:i", i=uid).scalar()
+    secret, platform = run(
+        c, "SELECT secret,platform FROM devices WHERE id=:i", i=uid
+    ).one()
+    usual = PORTS.get(platform, 443)
     try:
-        return drivers.api_login(*json.loads(db.vault().decrypt(secret.encode())))[1]
+        login = json.loads(db.vault().decrypt(secret.encode()))
+        found = drivers.api_login(*login)[1]
     except Exception:  # noqa: BLE001 - an unreadable sign-in says no port
-        return 443
+        return usual
+    return usual if found == 443 else found
 
 
 def administrators(c, tenant, site):
@@ -186,6 +198,8 @@ def view(user, uid):
             "quarantine_ready": config_save.enabled(c, "quarantine"),
             "can_change": user["role"] == "admin" and not user["scope"],
             "web_problem": firewall_web.unready(row),
+            "web_address": firewall_web.address(user),
+            "me": user["name"],
             "web_open": bool(found["web"] and user["name"] in found["web_users"]),
             "people": administrators(c, row["tenant"], row["site"]),
         }

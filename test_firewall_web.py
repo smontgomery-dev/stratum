@@ -11,6 +11,7 @@ import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import httpx
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -224,10 +225,18 @@ def test_what_passes_and_what_does_not(client, page):
     r = client.get(WEB + "/login", follow_redirects=False)
     assert r.headers["location"] == "/ng/?x=1"
     assert "ccsrf=1" in r.headers["set-cookie"] and "omain" not in r.headers["set-cookie"]  # fmt: skip
-    assert "stolen" not in r.headers["set-cookie"]
+    # A cookie with a name of Stratum's goes under another name and comes back as its own.
+    assert "fw--session=stolen" in r.headers["set-cookie"]
     assert not {"strict-transport-security", "clear-site-data"} & set(r.headers)
+    client.cookies.set("CF_Authorization", "access-token", domain="firewalls.test")
     client.get(WEB + "/")
-    assert "ccsrf=1" in {k.lower(): v for k, v in page.seen[-1][2].items()}["cookie"]
+    cookie = {k.lower(): v for k, v in page.seen[-1][2].items()}["cookie"]
+    assert "ccsrf=1" in cookie and "session=stolen" in cookie
+    assert "stratum-secret" not in cookie and "access-token" not in cookie
+    # Opening another one clears what the firewall left, not the way in at Cloudflare.
+    again = client.get(ask(client, uid).json()["url"]).headers.get_list("set-cookie")
+    assert any(c.startswith("fw--session=;") for c in again)
+    assert not any("CF_Authorization" in c for c in again)
 
 
 def test_large_answers_and_uploads(client, page):
@@ -468,3 +477,106 @@ def test_a_slow_stream_does_not_hold_up_another():
         server.close()
 
     asyncio.run(scenario())
+
+
+# ------------------------------------------------------------ its web address, in the console
+
+
+@pytest.fixture
+def unset(client, monkeypatch):
+    monkeypatch.delenv("STRATUM_FIREWALL_WEB_URL", raising=False)
+    monkeypatch.setenv("STRATUM_PUBLIC_URL", "https://test")
+    monkeypatch.setenv("STRATUM_REQUIRE_MFA", "off")
+    monkeypatch.setitem(fw.STORED, "url", "")
+    login(client)
+    return client
+
+
+def name(client, host):
+    return client.post("/settings/firewall-web", json={"host": host})
+
+
+def test_the_address_is_set_in_the_console(unset, monkeypatch):
+    client = unset
+    uid = add(client)
+    url = f"/devices/{uid}/firewall-access"
+    assert client.get(url).json()["web_address"] == {"url": None, "fixed": False, "can_set": True}  # fmt: skip
+    monkeypatch.setenv("CONNECTOR_HOST", "connect.test")
+    for bad in ("test", "connect.test", "a b.test", "x.test:8443", "x.test/p", "192.0.2.1", "nodot", "u@x.test"):  # fmt: skip
+        assert name(client, bad).status_code == 422, bad
+    assert not fw.STORED["url"]
+    assert name(client, "https://Firewalls.test/").json()["url"] == WEB
+    seen = client.get(url).json()
+    assert seen["web_problem"] == "" and seen["web_address"]["url"] == WEB
+    assert client.get(WEB + "/inventory").status_code == 401
+    assert "Firewall page address changed" in client.get("/audit").text
+    # Another process, or the next start, reads it from the database.
+    fw.STORED["url"] = ""
+    fw.load()
+    assert fw.base()[0] == WEB
+    # The server's own setting wins.
+    monkeypatch.setenv("STRATUM_FIREWALL_WEB_URL", "https://other.test")
+    assert client.get(url).json()["web_address"] == {"url": "https://other.test", "fixed": True, "can_set": False}  # fmt: skip
+    assert name(client, "more.test").status_code == 409
+    monkeypatch.delenv("STRATUM_FIREWALL_WEB_URL")
+    assert name(client, "").json()["url"] is None
+
+
+def test_only_a_platform_administrator_sets_it(unset):
+    for user in (
+        {"role": "viewer", "scope": None, "platform_admin": True},
+        {"role": "admin", "scope": None, "platform_admin": False},
+    ):
+        user |= {"name": "x", "tenant": "default"}
+        with pytest.raises(fw.HTTPException) as no:
+            fw.set_address(user, "test", fw.Address(host="firewalls.test"))
+        assert no.value.status_code == 403
+        with pytest.raises(fw.HTTPException) as no:
+            asyncio.run(fw.check_address(user))
+        assert no.value.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "answer,state",
+    [
+        (httpx.Response(200, text=fw.HELLO), "ready"),
+        (httpx.Response(302, headers={"location": "https://team.cloudflareaccess.com/cdn-cgi/access/login/x"}), "ready"),
+        (httpx.Response(302, headers={"location": "https://elsewhere.test/"}), "wrong"),
+        (httpx.Response(200, text="<title>Stratum</title>" * 99), "wrong"),
+        (httpx.Response(403), "unsure"),
+        (httpx.Response(530), "wrong"),
+        (httpx.ConnectError("Name or service not known"), "waiting"),
+        (httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED]"), "wrong"),
+        (httpx.ReadTimeout("slow"), "waiting"),
+    ],
+)  # fmt: skip
+def test_the_check_says_where_the_address_leads(unset, answer, state):
+    name(unset, "firewalls.test")
+
+    def reply(request):
+        assert str(request.url) == WEB + "/__stratum/hello"
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    user = {"name": "admin", "role": "admin", "scope": None, "platform_admin": True}
+    found = asyncio.run(fw.check_address(user, httpx.MockTransport(reply)))
+    assert found["state"] == state and found["text"]
+
+
+def test_the_address_answers_the_check_without_a_sign_in(unset):
+    name(unset, "firewalls.test")
+    unset.cookies.clear()
+    assert unset.get(WEB + "/__stratum/hello").text == fw.HELLO
+    assert unset.get("/__stratum/hello").status_code == 404
+
+
+def test_a_firebox_starts_at_its_own_port(client, page):
+    made = client.post(
+        "/devices",
+        json={"name": "box", "address": HOST, "site": "Central", "platform": "watchguard", "username": "snmp", "password": "auth-secret\npriv-secret"},
+    )  # fmt: skip
+    assert made.status_code == 201, made.text
+    uid = made.json()["id"]
+    assert client.get(f"/devices/{uid}/firewall-access").json()["web_port"] == 8080
+    assert allow(client, uid)["web_port"] == 8080

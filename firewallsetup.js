@@ -343,25 +343,81 @@ const firewallSetup = (() => {
 
   // ---------------------------------------------------------------- its own web page
   function webPane(said) {
-    const a = access;
-    const why = a.web_problem || (!a.web ? 'Opening the web page of this firewall is off.' : !a.web_open ? 'You may not open this page.' : '');
-    pane().innerHTML = `${note(said)}<h3>Its web page</h3>${why ? `<p class="ss-empty">${esc(why)}${a.can_change && !a.web_problem ? ' <button type="button" class="pc-link" id="ss-allow">Open Access</button>' : ''}</p>` : `
-      <p class="pc-hint">Opens the firewall's own page in a new tab${d.site ? ' and the connection to '+esc(d.site) : ''}. Sign in with your firewall account; Stratum does not keep it.</p>
+    const a = access, where = a.web_address;
+    if (!where.url && where.can_set && !a.web_problem.includes('Meraki')) return addressForm(said);
+    const why = a.web_problem || (!a.web_open && !a.can_change ? 'You may not open this page. An administrator of the whole organization can allow it.' : '');
+    const first = !a.web_open;
+    pane().innerHTML = `${note(said)}<h3>Its web page</h3>${why ? `<p class="ss-empty">${esc(why)}</p>` : `
+      <p class="pc-hint">Opens the firewall's own page in a new tab${d.site ? ', over the connection to '+esc(d.site) : ''}. Sign in with your firewall account; Stratum does not keep it.</p>
+      ${first ? '<p class="pc-hint">This is off for you on this firewall. The button allows it for you; Access lists everyone who may.</p>' : ''}
       <div class="pc-grid">${input('port', 'HTTPS port', a.web_port, '443', 'id="fs-port" inputmode="numeric" maxlength="5"')}</div>
-      <div class="actions"><button type="button" class="primary" id="ss-act">Open web page</button></div>
-      <p class="pc-hint">The command line inside it does not work here.</p>`}`;
-    if ($('ss-allow')) $('ss-allow').onclick = () => go('access');
+      <div class="actions"><button type="button" class="primary" id="ss-act">${first ? 'Allow me and open' : 'Open web page'}</button></div>
+      <p class="pc-hint">The command line inside it does not work here.${where.can_set ? ` Firewall pages open at ${esc(where.url)}. <button type="button" class="pc-link" id="fs-address">Change</button>` : ''}</p>`}`;
+    if ($('fs-address')) $('fs-address').onclick = () => addressForm();
     if (why) return;
     $('fs-port').oninput = () => { a.web_port = +$('fs-port').value.trim() || 0 };
-    $('ss-act').onclick = () => a.web_port > 0 && a.web_port < 65536 ? enter() : webPane({text:'A number from 1 to 65535, usually 443.'});
+    $('ss-act').onclick = () => a.web_port > 0 && a.web_port < 65536 ? enter(undefined, first) : webPane({text:'A number from 1 to 65535, usually 443.'});
   }
-  async function enter(trust) {
+  // Once for the whole installation: the web address all firewall pages open at.
+  function suggested() {
+    const own = location.hostname, parts = own.split('.');
+    if (parts.length < 2 || /^[\d.]+$/.test(own)) return '';
+    return 'firewalls.'+(parts.length > 2 ? parts.slice(1) : parts).join('.');
+  }
+  function addressForm(said) {
+    const where = access.web_address, own = location.hostname;
+    const value = where.url ? where.url.replace('https://', '') : suggested();
+    pane().innerHTML = `${note(said)}<form id="ss-form" novalidate><h3>Give firewall pages a web address</h3>
+      <p class="pc-hint">Once, for all firewalls. A name apart from Stratum's keeps a firewall's page from doing anything in Stratum.</p>
+      <div class="pc-grid">${input('host', 'Name', value, 'firewalls.example.net', 'inputmode="url" maxlength="253"')}</div>
+      <fieldset class="pc-group"><legend>At Cloudflare</legend><ol class="fs-steps">
+        <li>Open <b>Networking › Tunnels</b>, your tunnel, <b>Routes › Add route › Published application</b>, and enter this name.</li>
+        <li>Service URL: the same as for <b>${esc(own)}</b>, such as <b>http://SERVER:8000</b>.</li>
+        <li>If Cloudflare Access protects ${esc(own)}, add this name to the same application.</li></ol>
+        <p>Without Cloudflare: point the name at the proxy in front of Stratum, with a certificate for it.</p></fieldset>
+      <div id="ss-error" class="alert" role="alert" hidden></div>
+      <div class="actions">${where.url ? '<button type="button" id="ss-back">Back</button>' : ''}<button class="primary" id="ss-next">Save and check</button></div></form>`;
+    if ($('ss-back')) $('ss-back').onclick = () => webPane();
+    $('ss-form').onsubmit = async e => {
+      e.preventDefault();
+      const mine = ++run, host = $('ss-form').elements.host.value.trim();
+      if (!host) return say('Enter a name, such as firewalls.example.net.');
+      $('ss-next').disabled = true;
+      try {
+        await api('settings/firewall-web', {host});
+        const found = await api('devices/'+d.id+'/firewall-access');
+        if (mine !== run) return;
+        access = found;
+        await checkAddress();
+      } catch (err) { if (mine === run) { $('ss-next').disabled = false; say(err.message) } }
+    };
+  }
+  async function checkAddress() {
+    const mine = ++run;
+    waiting('Checking '+access.web_address.url.replace('https://', '')+'…', 'This takes a few seconds.');
+    let found;
+    try { found = await api('settings/firewall-web/check', {}) } catch (err) { found = {state:'wrong', text:err.message} }
+    if (mine !== run) return;
+    if (found.state === 'ready') return webPane({ok:true, text:found.text});
+    pane().innerHTML = `<div class="pc-note ${found.state === 'wrong' ? 'failed' : 'warn'}" role="alert"><b>Saved, but not ready yet</b><p>${esc(found.text)}</p></div>
+      <div class="actions"><button type="button" id="ss-back">Change the name</button><button type="button" id="fs-on">Continue anyway</button><button type="button" class="primary" id="ss-act">Check again</button></div>`;
+    $('ss-back').onclick = () => addressForm();
+    $('fs-on').onclick = () => webPane();
+    $('ss-act').onclick = () => checkAddress();
+  }
+  async function enter(trust, allow) {
     const mine = ++run;
     // Opened by the click itself, or the browser blocks it as a pop-up.
     const tab = window.open('about:blank', '_blank');
     if (tab) tab.opener = null;
     waiting('Reaching '+d.name+'…', 'This takes a few seconds.');
     try {
+      if (allow) {
+        const now = await api('devices/'+d.id+'/firewall-access', {web:true, web_users:[...new Set([...(access.web ? access.web_users : []), access.me])]});
+        now.web_port = access.web_port;
+        if (mine !== run) return tab?.close();
+        access = now;
+      }
       const found = await api('devices/'+d.id+'/firewall-web', {port:access.web_port, ...(trust ? {trust} : {})});
       if (found.url && tab) tab.location = found.url; else tab?.close();
       if (mine !== run) return;

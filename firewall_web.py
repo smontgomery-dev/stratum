@@ -10,8 +10,8 @@ What keeps it safe:
 - Off for every firewall until an administrator of the organization turns it on and names
   who may use it (firewall_access.py). Who is not named, has lost access, or has signed
   out of Stratum is stopped within RECHECK seconds.
-- The page gets a web address of its own (STRATUM_FIREWALL_WEB_URL). A browser keeps the
-  two apart, so nothing on a firewall's page can read or do anything in Stratum, and
+- The page gets a web address of its own, set in the console by a platform administrator
+  or on the server (STRATUM_FIREWALL_WEB_URL). A browser keeps the two apart, so nothing on a firewall's page can read or do anything in Stratum, and
   Stratum's own pages are never served there.
 - A session goes to one address and port, the ones of that firewall, and starts with a
   ticket that works once. It ends after LIFE, or IDLE without a request.
@@ -26,6 +26,7 @@ import asyncio
 import contextlib
 import hashlib
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -34,9 +35,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpcore
+import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+import connector_pki
 import console_relay
 import db
 import drivers
@@ -48,7 +51,7 @@ from db import now, run
 
 LIFE = 30 * 60
 IDLE = 10 * 60
-TICKET = 30
+TICKET = 120  # Long enough for a sign-in at Cloudflare Access on the way.
 RECHECK = 10
 MOST = 20  # Sessions at once on this server.
 BODY = 64 * 1024 * 1024
@@ -64,17 +67,35 @@ PRIVATE = ("cf-", "x-forwarded-", "x-real-ip", "forwarded", "x-stratum", "cdn-lo
 DROPPED = {"strict-transport-security", "alt-svc", "clear-site-data", "public-key-pins", "service-worker-allowed", "report-to", "nel"}  # fmt: skip
 
 
-# Stratum's own cookies, should a browser send them here.
+# Stratum's own cookies, should a browser send them here. A firewall that uses one of
+# these names has its cookie under ASIDE in the browser.
 OURS = {p + n for n in ("session", "stratum_setup", "stratum_sso", "stratum_device") for p in ("", "__Host-")}  # fmt: skip
+ASIDE = "fw--"
+# Cloudflare's, for the way in: never for the firewall, and never cleared from here.
+EDGE = ("cf_", "__cf", "cf-")
+# The address set in the console, as last read: every request asks for it.
+STORED = {"url": ""}
+HELLO = "Stratum firewall pages"
+NAME = re.compile(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]")  # fmt: skip
 
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def fixed():
+    """The address set on the server, which wins over the one in the console."""
+    return os.getenv("STRATUM_FIREWALL_WEB_URL", "").strip()
+
+
+def load():
+    with db.engine.connect() as c:
+        STORED["url"] = run(c, "SELECT url FROM firewall_web_address").scalar() or ""
+
+
 def base():
     """(origin, host) of the firewall pages, or (None, None)."""
-    text = os.getenv("STRATUM_FIREWALL_WEB_URL", "").strip().rstrip("/")
+    text = (fixed() or STORED["url"]).rstrip("/")
     parts = urlsplit(text)
     try:
         host = parts.netloc.lower()
@@ -102,11 +123,103 @@ def unready(row):
         return "A Meraki firewall has no page of its own. Use the Meraki dashboard."
     if not base()[0]:
         return (
-            "Firewall pages need a web address of their own, apart from Stratum's. Set "
-            "STRATUM_FIREWALL_WEB_URL on the server, such as "
-            "https://firewalls.example.net, and point that name at Stratum."
+            "Firewall pages need a web address of their own, apart from Stratum's. "
+            "A platform administrator sets it once, under Its web page on any firewall."
         )
     return ""
+
+
+# ---------------------------------------------------------------- its web address
+
+
+class Address(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    host: str = Field(max_length=260)  # Empty: take it away.
+
+
+def address(user):
+    """What the console shows about the address. Only who can set it sees how."""
+    return {
+        "url": base()[0],
+        "fixed": bool(fixed()),
+        "can_set": bool(user.get("platform_admin")) and not fixed(),
+    }
+
+
+def taken(c, asked):
+    """The names Stratum itself answers at: a firewall's page there could act as Stratum,
+    and Stratum would no longer open at that name."""
+    names = {asked, connector_pki.host(), *connector_pki.aliases()}
+    for key in ("STRATUM_PUBLIC_URL", "STRATUM_CONSOLE_ORIGIN"):
+        names.add(urlsplit(os.getenv(key, "")).hostname or "")
+    names |= set(run(c, "SELECT hostname FROM access_apps").scalars())
+    return {n.lower() for n in names if n}
+
+
+def set_address(user, asked, data: Address):
+    tenancy.require_admin(user, platform=True)
+    if fixed():
+        raise HTTPException(409, "STRATUM_FIREWALL_WEB_URL on the server sets this address. Change it there.")  # fmt: skip
+    host = data.host.strip().lower().removeprefix("https://").rstrip("/.")
+    if host and not NAME.fullmatch(host):
+        raise HTTPException(422, "Enter a name like firewalls.example.net, without a port or a path.")  # fmt: skip
+    url = f"https://{host}" if host else ""
+    with db.engine.begin() as c:
+        if host in taken(c, asked):
+            raise HTTPException(422, "Stratum itself uses this name. Firewall pages need another one.")  # fmt: skip
+        old = run(c, "SELECT url FROM firewall_web_address").scalar() or ""
+        run(
+            c,
+            """INSERT INTO firewall_web_address(id,url,actor,stamp) VALUES(1,:u,:a,:t)
+            ON CONFLICT(id) DO UPDATE SET url=excluded.url,actor=excluded.actor,stamp=excluded.stamp""",
+            u=url,
+            a=user["name"],
+            t=now(),
+        )
+        if old != url:
+            tenancy.log(c, user["name"], "Firewall page address changed", "Settings", detail={"address": {"before": old, "after": url}})  # fmt: skip
+    STORED["url"] = url
+    return address(user)
+
+
+async def check_address(user, transport=None):
+    """{"state", "text"}: whether the address leads here, asked as a browser would."""
+    tenancy.require_admin(user, platform=True)
+    origin, host = base()
+    if not origin:
+        raise HTTPException(409, "Set the address first.")
+    try:
+        async with (
+            httpx.AsyncClient(timeout=8, transport=transport) as web,
+            web.stream("GET", origin + "/__stratum/hello") as r,
+        ):
+            seen = b""
+            async for block in r.aiter_bytes():
+                seen += block
+                if len(seen) > 200:
+                    break
+            status, to = r.status_code, r.headers.get("location", "")
+    except httpx.ConnectError as exc:
+        text = str(exc).lower()
+        if "certificate" in text or "ssl" in text or "tls" in text:
+            return _found("wrong", f"{host} answers without a valid certificate. At Cloudflare a name directly under your domain gets one by itself.")  # fmt: skip
+        return _found("waiting", f"{host} cannot be reached yet. A new name can take a few minutes.")  # fmt: skip
+    except httpx.HTTPError:
+        return _found("waiting", f"{host} did not answer.")
+    if status == 200 and seen == HELLO.encode():
+        return _found("ready", f"{host} leads to Stratum.")
+    aim = urlsplit(to)
+    if (aim.hostname or "").endswith(".cloudflareaccess.com") or aim.path.startswith("/cdn-cgi/access/"):  # fmt: skip
+        return _found("ready", f"{host} is behind Cloudflare Access, as it should be. You sign in there when you open a page.")  # fmt: skip
+    if status == 403:
+        return _found("unsure", f"{host} turned this server's check away (403). It can still work in your browser: open a page to find out.")  # fmt: skip
+    if status >= 500:
+        return _found("wrong", f"{host} is there, but what is behind it does not reach Stratum ({status}). Check the service address.")  # fmt: skip
+    return _found("wrong", f"{host} leads somewhere else. Give it the same service as Stratum's own name, and leave the HTTP Host header as it is.")  # fmt: skip
+
+
+def _found(state, text):
+    return {"state": state, "text": text}
 
 
 # ---------------------------------------------------------------- one session
@@ -286,6 +399,7 @@ def _target(c, user, uid):
         "tenant": row["tenant"],
         "site": row["site"],
         "name": row["name"],
+        "platform": row["platform"],
     }
 
 
@@ -366,6 +480,8 @@ async def keep():
     while True:
         await asyncio.sleep(RECHECK)
         with contextlib.suppress(Exception):
+            await asyncio.to_thread(load)  # Another server process may have set it.
+        with contextlib.suppress(Exception):
             await sweep()
 
 
@@ -411,7 +527,7 @@ async def open_page(user, uid, stratum, data: Open):
             raise HTTPException(
                 502,
                 f"No secure web page answered at {target['address']} on port "
-                f"{target['port']}. Check the port and that HTTPS is on.",
+                f"{target['port']}. {firewall_access.HINTS.get(target['platform'], 'Check the port and that HTTPS is on.')}",
             ) from None
         if found != target["pin"]:
             if drivers.pin_normalize(data.trust) != found:
@@ -505,6 +621,8 @@ class Gate:
 
 async def page(scope, receive, send):
     path = scope["path"]
+    if path == "/__stratum/hello":
+        return await hello(send)
     sent = cookies(scope["headers"])
     if path == "/__stratum/open":
         return await enter(scope, send, sent)
@@ -517,6 +635,18 @@ async def page(scope, receive, send):
         return await say(send, 200, "Closed", "You can close this tab.")
     session.used = time.monotonic()
     return await carry(session, scope, receive, send, sent)
+
+
+async def hello(send):
+    """For check_address: says only that this address is served here."""
+    headers = [(b"content-type", b"text/plain"), (b"content-length", str(len(HELLO)).encode()), (b"cache-control", b"no-store")]  # fmt: skip
+    await send({"type": "http.response.start", "status": 200, "headers": headers})
+    await send({"type": "http.response.body", "body": HELLO.encode()})
+
+
+def private(name):
+    """A cookie that is not the firewall's."""
+    return name == cookie_name() or name in OURS or name.lower().startswith(EDGE)
 
 
 async def enter(scope, send, sent):
@@ -540,7 +670,7 @@ async def enter(scope, send, sent):
         (b"set-cookie", f"{cookie_name()}={key}; Path=/; HttpOnly; SameSite=Strict{secure}".encode()),
         # What an earlier firewall left behind. "cookies" would also clear Stratum's.
         (b"clear-site-data", b'"cache", "storage"'),
-        *((b"set-cookie", f"{n}=; Path=/; Max-Age=0".encode("latin-1")) for n, _ in sent if n not in (cookie_name(), *OURS)),
+        *((b"set-cookie", f"{n}=; Path=/; Max-Age=0".encode("latin-1")) for n, _ in sent if not private(n)),
     ]  # fmt: skip
     return await say(send, 200, "Opening the firewall", "One moment.", headers, '<meta http-equiv="refresh" content="0;url=/">')  # fmt: skip
 
@@ -559,7 +689,7 @@ def outgoing(session, headers, sent):
             value = (session.origin + text[len(ours) :]).encode("latin-1")
         out.append((name, value))
     # Stratum's own cookie never reaches the firewall, whatever domain it was set for.
-    kept = [v for n, v in sent if n not in (cookie_name(), *OURS)]
+    kept = [v.removeprefix(ASIDE) for n, v in sent if not private(n)]
     if kept:
         out.append((b"Cookie", "; ".join(kept).encode("latin-1")))
     return out
@@ -577,8 +707,8 @@ def incoming(session, headers):
                 value = (text[len(session.origin) :] or "/").encode("latin-1")
         elif low == "set-cookie":
             parts = [p.strip() for p in value.decode("latin-1").split(";")]
-            if parts[0].split("=", 1)[0].strip() in (cookie_name(), "session"):
-                continue
+            if private(parts[0].split("=", 1)[0].strip()):
+                parts[0] = ASIDE + parts[0]
             # Only for this address, never for the domain Stratum is in too.
             parts = [p for p in parts if not p.lower().startswith("domain")]
             value = "; ".join(parts).encode("latin-1")

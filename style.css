@@ -3283,6 +3283,7 @@ button.link:hover:not(:disabled) {background:none;text-decoration:underline}
 .ws-pair {display:grid;grid-template-columns:1fr 1fr auto;gap:14px;align-items:end}
 #ss-pane .ws-about {margin:0 0 12px}
 #ss-pane td>small:first-child {margin-top:0}
+.fs-steps {display:grid;gap:8px;margin:0 0 10px;padding-left:20px;font-size:13px;line-height:1.5}
 .ss-print {display:grid;gap:4px;margin:16px 0!important}
 .ss-print code {overflow-wrap:anywhere;font:13px/1.6 var(--mono)}
 @media (max-width:700px) {

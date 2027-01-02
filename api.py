@@ -240,6 +240,8 @@ async def lifespan(app):
     prepare_tunnel()
     # Look up named proxies now, so that no request waits for DNS.
     await asyncio.to_thread(security.unresolved_proxies)
+    with suppress(Exception):
+        await asyncio.to_thread(firewall_web.load)
     pages = asyncio.create_task(firewall_web.keep())
     try:
         async with vpc.guard():
@@ -5869,6 +5871,18 @@ async def firewall_web_open(
     return await firewall_web.open_page(
         user, uid, security.cookie(request, "session"), data
     )
+
+
+@app.post("/settings/firewall-web")
+def firewall_web_address(
+    data: firewall_web.Address, user: ScopedUser, request: Request
+):
+    return firewall_web.set_address(user, security._host_name(request), data)
+
+
+@app.post("/settings/firewall-web/check")
+async def firewall_web_check(user: ScopedUser):
+    return await firewall_web.check_address(user)
 
 
 @app.get("/devices/{uid}/wireless-config")

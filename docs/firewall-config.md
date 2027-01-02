@@ -39,13 +39,15 @@ A rule with settings Stratum does not show, such as users, internet services, IP
 
 ## Open the firewall's own web page
 
-The page needs a web address of its own. A browser keeps two addresses apart, so nothing on a firewall's page can read or do anything in Stratum. Set it on the server and point the name at Stratum, the same way as Stratum's own name:
+The pages need a web address of their own, once for all firewalls. A browser keeps two addresses apart, so nothing on a firewall's page can read or do anything in Stratum. A platform administrator sets it:
 
-```sh
-STRATUM_FIREWALL_WEB_URL=https://firewalls.example.net
-```
+1. Open a firewall, choose **Web page**, and keep or change the suggested name, such as `firewalls.example.net`. It must be another host name than any Stratum itself uses, not another port. A name in a separate domain keeps the two apart best.
+2. Point the name at Stratum, the same way as Stratum's own name. Behind Cloudflare Tunnel, add it to the same tunnel (**Networking › Tunnels**, your tunnel, **Routes › Add route › Published application**) with the same service URL (`http://SERVER:8000`), and leave the HTTP Host header as it is. Use a name directly under your domain: Cloudflare's own certificate does not cover `firewalls.stratum.example.net`. If Cloudflare Access protects Stratum, protect this name the same way.
+3. **Save and check** asks the name for an answer and says what is wrong, if anything. **Allow me and open** then turns the page on for you, for this firewall. **Access** lists everybody who may open it.
 
-It must be another host name than `STRATUM_PUBLIC_URL`, not another port. A name in a separate domain keeps the two apart best. Behind Cloudflare Tunnel, add the name as a second public hostname to the same service, with the same access policy. Without this setting no page can be opened.
+The server can set the address instead, and then wins over the console: `STRATUM_FIREWALL_WEB_URL=https://firewalls.example.net` in `.env`.
+
+The port starts at the one the make uses: 8080 for a WatchGuard Firebox, 4444 for Sophos, 443 for the others. A Firebox answers only the networks in its policy **WatchGuard Web UI**, so the network of the Stratum Relay has to be one of them.
 
 The first time, Stratum shows the fingerprint of the firewall's certificate. Compare it with the certificate on the firewall, because you are about to type your password there. Stratum compares it again on every connection and stops when it changes.
 
@@ -64,4 +66,4 @@ The first time, Stratum shows the fingerprint of the firewall's certificate. Com
 
 ## For developers
 
-`firewall_device.py` has one adapter for each make, with the same items for all (rules, addresses, services), and runs on the server, for a site with a Stratum Relay over its relay. `firewall_config.py` plans, reviews and queues (`port_jobs`, port `(Firewall)`). `firewall_access.py` is the switch (migration 137). `firewall_web.py` is the web address, and `firewall_tunnel.py` carries its connections to the process that holds the Stratum Relay's relay (`site_relay.py`). The page is `firewallsetup.js`. Tests: `test_firewall_config.py` and `test_firewall_web.py`.
+`firewall_device.py` has one adapter for each make, with the same items for all (rules, addresses, services), and runs on the server, for a site with a Stratum Relay over its relay. `firewall_config.py` plans, reviews and queues (`port_jobs`, port `(Firewall)`). `firewall_access.py` is the switch (migration 137). `firewall_web.py` is the web address (kept in `firewall_web_address`, migration 201), and `firewall_tunnel.py` carries its connections to the process that holds the Stratum Relay's relay (`site_relay.py`). The page is `firewallsetup.js`. Tests: `test_firewall_config.py`, `test_firewall_web.py` and, in Chromium with a stand-in Firebox, `tests/firewall_web_app.py`.

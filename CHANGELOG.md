@@ -2,6 +2,19 @@
 
 Generated from public release entries. Newest first.
 
+## 2027.01.02.1 · 2027-01-02 · `fa82a82874c0`
+
+### Features and improvements
+
+- The web address for firewalls' own pages is set in Stratum: open a firewall, choose Web page, enter the name, and Stratum checks that it leads here and says what is wrong if it does not.
+- Allow me and open turns a firewall's web page on for you and opens it, in one step.
+
+### Bug fixes
+
+- The page of a WatchGuard Firebox is opened on port 8080 and that of a Sophos firewall on 4444, instead of 443. When a Firebox does not answer, Stratum names the policy to look at.
+- Signing in works on firewalls whose page uses a cookie with the same name as one of Stratum's.
+- With Cloudflare Access in front, opening a firewall's page no longer ends the Access sign-in, and the Access token is no longer passed on to the firewall.
+
 ## 2027.01.01.2 · 2027-01-01 · `bd1a5bd47d54`
 
 ### Bug fixes
